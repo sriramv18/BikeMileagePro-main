@@ -482,10 +482,16 @@ private fun MileageApp(env: Env) {
                 if ((selected == Screen.HOME || selected == Screen.TRIPS) &&
                     (!ui.hasLocationPermission || !ui.locationEnabled)) LocationBanner(env)
                 when (selected) {
-                    Screen.HOME -> DashboardScreen(
-                        env.context, overall, estimatedRange, fuels, trips, intervals, tripMileage,
-                        onOpenTrips = { selected = Screen.TRIPS }
-                    )
+                    Screen.HOME -> {
+                        val prefs = remember(env.context) { env.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
+                        val weekStart = WeekStart.fromPreference(prefs.getString(WEEK_START_PREF, null))
+                        val week = RideWeek.containing(java.time.LocalDate.now(), weekStart)
+                        val weekly = remember(version, vehicle.id, week) { db.weeklyRides(vehicle.id, week) }
+                        DashboardScreen(
+                            env.context, overall, estimatedRange, fuels, trips, intervals, tripMileage, weekly,
+                            onOpenTrips = { selected = Screen.TRIPS }
+                        )
+                    }
                     Screen.VEHICLE -> VehicleScreen(
                         appEnv, vehicles, vehicle, details, overall, fuels, onSelect = { vehicleId = it }
                     )

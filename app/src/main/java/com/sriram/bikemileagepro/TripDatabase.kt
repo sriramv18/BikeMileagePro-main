@@ -18,14 +18,18 @@ data class TripRecord(
     val id: Long, val uid: String, val vehicleId: Long, val date: String,
     val distanceKm: Double, val maxSpeed: Double, val durationMinutes: Int,
     val startLat: Double?, val startLon: Double?, val endLat: Double?, val endLon: Double?,
-    val startPlace: String, val endPlace: String, val route: String, val fuelUsedLitres: Double?
+    val startPlace: String, val endPlace: String, val route: String, val fuelUsedLitres: Double?,
+    val idleSeconds: Long? = null, val ascentMeters: Double? = null, val descentMeters: Double? = null,
+    val activeSeconds: Long? = null
 )
 
 data class NewTrip(
     val uid: String, val vehicleId: Long, val date: String,
     val distanceKm: Double, val maxSpeed: Double, val durationMinutes: Int,
     val startLat: Double?, val startLon: Double?, val endLat: Double?, val endLon: Double?,
-    val route: String
+    val route: String,
+    val idleSeconds: Long? = null, val ascentMeters: Double? = null, val descentMeters: Double? = null,
+    val activeSeconds: Long? = null
 )
 
 data class FuelRecord(
@@ -37,9 +41,10 @@ data class FuelRecord(
  * Schema v3 adds: vehicles table, vehicle_id on trips and fuel, trip uid (unique, used for
  * duplicate-save protection), start/end coordinates, place names, route, actual fuel used,
  * and the active_points table that backs crash-safe route recording.
+ * Schema v4 adds ride measurements and an index for per-vehicle weekly summaries.
  */
 class TripDatabase(private val appContext: Context) :
-    SQLiteOpenHelper(appContext, "bike_mileage_pro.db", null, 3) {
+    SQLiteOpenHelper(appContext, "bike_mileage_pro.db", null, 4) {
 
     private companion object {
         const val VEHICLES_SQL = """CREATE TABLE IF NOT EXISTS vehicles (
@@ -59,7 +64,8 @@ class TripDatabase(private val appContext: Context) :
         const val TRIP_COLS =
             "id,COALESCE(uid,''),vehicle_id,date,distance_km,max_speed,duration_minutes," +
             "start_lat,start_lon,end_lat,end_lon,COALESCE(start_place,''),COALESCE(end_place,'')," +
-            "COALESCE(route,''),fuel_used"
+            "COALESCE(route,''),fuel_used,idle_seconds,ascent_m,descent_m,active_seconds"
+        const val TRIPS_WEEK_INDEX = "CREATE INDEX IF NOT EXISTS idx_trips_vehicle_date ON trips(vehicle_id,date)"
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -76,7 +82,11 @@ class TripDatabase(private val appContext: Context) :
             start_place TEXT NOT NULL DEFAULT '',
             end_place TEXT NOT NULL DEFAULT '',
             route TEXT NOT NULL DEFAULT '',
-            fuel_used REAL
+            fuel_used REAL,
+            idle_seconds INTEGER,
+            ascent_m REAL,
+            descent_m REAL,
+            active_seconds INTEGER
         )""")
         db.execSQL("""CREATE TABLE fuel (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,6 +99,7 @@ class TripDatabase(private val appContext: Context) :
         )""")
         db.execSQL(POINTS_SQL)
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_trips_uid ON trips(uid)")
+        db.execSQL(TRIPS_WEEK_INDEX)
         insertVehicle(db, "My motorcycle", "", "", "", "")
     }
 
@@ -122,6 +133,25 @@ class TripDatabase(private val appContext: Context) :
             db.execSQL("UPDATE trips SET vehicle_id = $firstId")
             db.execSQL("UPDATE fuel SET vehicle_id = $firstId")
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_trips_uid ON trips(uid)")
+        }
+        if (oldVersion < 4) {
+            // Missing measurements on existing trips stay NULL instead of reporting zero.
+            db.execSQL("ALTER TABLE trips ADD COLUMN idle_seconds INTEGER")
+            db.execSQL("ALTER TABLE trips ADD COLUMN ascent_m REAL")
+            db.execSQL("ALTER TABLE trips ADD COLUMN descent_m REAL")
+            db.execSQL("ALTER TABLE trips ADD COLUMN active_seconds INTEGER")
+            val localizedDates = mutableListOf<Pair<Long, String>>()
+            db.rawQuery("SELECT id,date FROM trips WHERE date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val date = cursor.getString(1)
+                    val normalized = asciiTripDate(date)
+                    if (date != normalized) localizedDates += cursor.getLong(0) to normalized
+                }
+            }
+            localizedDates.forEach { (id, date) ->
+                db.execSQL("UPDATE trips SET date = ? WHERE id = ?", arrayOf(date, id))
+            }
+            db.execSQL(TRIPS_WEEK_INDEX)
         }
     }
 
@@ -185,6 +215,10 @@ class TripDatabase(private val appContext: Context) :
             t.startLat?.let { put("start_lat", it) }; t.startLon?.let { put("start_lon", it) }
             t.endLat?.let { put("end_lat", it) }; t.endLon?.let { put("end_lon", it) }
             put("route", t.route)
+            t.idleSeconds?.let { put("idle_seconds", it) }
+            t.ascentMeters?.let { put("ascent_m", it) }
+            t.descentMeters?.let { put("descent_m", it) }
+            t.activeSeconds?.let { put("active_seconds", it) }
         }, SQLiteDatabase.CONFLICT_IGNORE)
         return id != -1L
     }
@@ -200,11 +234,38 @@ class TripDatabase(private val appContext: Context) :
                 out += TripRecord(
                     c.getLong(0), c.getString(1), c.getLong(2), c.getString(3),
                     c.getDouble(4), c.getDouble(5), c.getInt(6),
-                    d(7), d(8), d(9), d(10), c.getString(11), c.getString(12), c.getString(13), d(14)
+                    d(7), d(8), d(9), d(10), c.getString(11), c.getString(12), c.getString(13), d(14),
+                    if (c.isNull(15)) null else c.getLong(15), d(16), d(17),
+                    if (c.isNull(18)) null else c.getLong(18)
                 )
             }
         }
         return out
+    }
+
+    internal fun weeklyRides(vehicleId: Long, week: RideWeek): WeeklyRides {
+        val start = week.start.toString()
+        var current = WeekTotals()
+        var previous = WeekTotals()
+        readableDatabase.rawQuery(
+            """
+            SELECT CASE WHEN date < ? THEN 0 ELSE 1 END AS week,
+                COUNT(*), SUM(distance_km), SUM(COALESCE(active_seconds, duration_minutes * 60)), SUM(ascent_m)
+            FROM trips
+            WHERE vehicle_id = ? AND date >= ? AND date < ?
+            GROUP BY week
+            """.trimIndent(),
+            arrayOf(start, vehicleId.toString(), week.previousStart.toString(), week.nextStart.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val totals = WeekTotals(
+                    cursor.getInt(1), cursor.getDouble(2), cursor.getLong(3),
+                    if (cursor.isNull(4)) null else cursor.getDouble(4)
+                )
+                if (cursor.getInt(0) == 0) previous = totals else current = totals
+            }
+        }
+        return WeeklyRides(current, previous)
     }
 
     fun deleteTrip(id: Long) {

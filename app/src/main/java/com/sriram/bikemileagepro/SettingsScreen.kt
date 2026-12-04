@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Unit) {
     val prefs = remember { env.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
     var onlineMaps by remember { mutableStateOf(prefs.getBoolean(ONLINE_TRIP_MAP, true)) }
+    var weekStart by remember { mutableStateOf(WeekStart.fromPreference(prefs.getString(WEEK_START_PREF, null))) }
     var metric by remember {
         mutableStateOf(ChartMetric.entries.firstOrNull { it.name == prefs.getString("chart_metric", "MILEAGE") } ?: ChartMetric.MILEAGE)
     }
@@ -56,6 +57,19 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
                     SettingsRow("Fuel", "Litres")
                     HorizontalDivider(color = CardBorder)
                     SettingsRow("Currency", "₹ INR")
+                    HorizontalDivider(color = CardBorder)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Week starts", Modifier.weight(1f), color = White, fontSize = 14.sp)
+                        PrefDropdown(weekStart.label, WeekStart.entries.map { it.label }) { label ->
+                            weekStart = WeekStart.entries.first { it.label == label }
+                            prefs.edit().putString(WEEK_START_PREF, weekStart.name).apply()
+                            env.bump()
+                        }
+                    }
                 }
             }
         }

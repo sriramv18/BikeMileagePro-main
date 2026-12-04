@@ -19,7 +19,8 @@ private enum class MileageChartSource(val label: String) { TRIPS("Per trip"), FI
 @Composable
 internal fun DashboardScreen(
     context: Context, overall: Double, estimatedRange: Double?, fuels: List<FuelRecord>, trips: List<TripRecord>,
-    intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, onOpenTrips: () -> Unit
+    intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, weekly: WeeklyRides,
+    onOpenTrips: () -> Unit
 ) {
     val prefs = remember { context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
     var period by remember { mutableStateOf(Period.entries.firstOrNull { it.name == prefs.getString("chart_period", "MONTH") } ?: Period.MONTH) }
@@ -75,6 +76,21 @@ internal fun DashboardScreen(
                         message to if (color == Green) Red else Green
                     }
                 )
+            }
+        }
+        item {
+            val change = weekly.current.count - weekly.previous.count
+            val trend = when {
+                change > 0 -> "▲ $change vs last week" to Green
+                change < 0 -> "▼ ${-change} vs last week" to Red
+                else -> null
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ScreenMetric("Trips this week", weekly.current.count.toString(), Modifier.weight(1f), change = trend)
+                    ScreenMetric("Climb this week", weekly.current.climbMeters?.let { fmt(it, 0) } ?: "—", Modifier.weight(1f), "m")
+                }
+                CardLabel("Weekly distance ${fmt(weekly.current.km)} km · Ride time ${formatDuration(weekly.current.seconds * 1000L)}")
             }
         }
         item {

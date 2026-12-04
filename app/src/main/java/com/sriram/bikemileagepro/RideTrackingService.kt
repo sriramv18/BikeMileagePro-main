@@ -10,6 +10,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -17,6 +21,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,7 +35,7 @@ import java.util.UUID
  *  - if Android kills the process the trip can be resumed or saved when the app is reopened,
  *  - the trip uid is UNIQUE in the database, so even a replayed save cannot insert twice.
  */
-class RideTrackingService : Service(), LocationListener {
+class RideTrackingService : Service(), LocationListener, SensorEventListener {
     companion object {
         const val ACTION_START = "com.sriram.bikemileagepro.START"
         const val ACTION_PAUSE = "com.sriram.bikemileagepro.PAUSE"
@@ -53,6 +58,13 @@ class RideTrackingService : Service(), LocationListener {
     private val db by lazy { TripDatabase(applicationContext) }
     private var previous: Location? = null
     private var listening = false
+    private var segmentStartedNanos = 0L
+    private val elevation = ElevationTracker()
+    private val sensorManager by lazy { getSystemService(SensorManager::class.java) }
+    private var pressureListening = false
+    private var pressureSample: PressureAltitude? = null
+
+    private data class PressureAltitude(val meters: Double, val timestamp: Long)
 
     override fun onCreate() {
         super.onCreate()
@@ -213,7 +225,7 @@ class RideTrackingService : Service(), LocationListener {
             TripState.IDLE -> stopSelf()
             TripState.PAUSED -> try { enterForeground(trip) } catch (_: Exception) { stopSelf() }
             TripState.RUNNING -> {
-                // Count moving time only up to the last GPS fix, then continue as a new segment.
+                // Count running time only up to the last GPS fix, then continue as a new segment.
                 val settled = store.settleInterrupted(trip)
                 val now = System.currentTimeMillis()
                 val running = settled.copy(state = TripState.RUNNING, segmentStart = now, lastFixAt = now)
@@ -231,9 +243,17 @@ class RideTrackingService : Service(), LocationListener {
         if (listening) return true
         if (!hasLocationPermission()) return false
         previous = null   // never bridge a gap (pause / restart) with a straight line
+        segmentStartedNanos = SystemClock.elapsedRealtimeNanos()
+        elevation.resetSegment()
+        pressureSample = null
         return try {
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, this, Looper.getMainLooper())
             listening = true
+            val manager = sensorManager
+            pressureListening = if (manager == null) false else runCatching {
+                val pressure = manager.getDefaultSensor(Sensor.TYPE_PRESSURE)
+                pressure != null && manager.registerListener(this, pressure, SensorManager.SENSOR_DELAY_NORMAL)
+            }.getOrDefault(false)
             true
         } catch (_: SecurityException) {
             false
@@ -246,34 +266,71 @@ class RideTrackingService : Service(), LocationListener {
         if (!listening) return
         try { locationManager.removeUpdates(this) } catch (_: SecurityException) {}
         listening = false
+        if (pressureListening) sensorManager?.unregisterListener(this)
+        pressureListening = false
+        pressureSample = null
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (!pressureListening || event.sensor.type != Sensor.TYPE_PRESSURE ||
+            event.timestamp < segmentStartedNanos) return
+        val pressure = event.values.firstOrNull()?.takeIf { it.isFinite() && it > 0 } ?: return
+        val meters = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, pressure).toDouble()
+        if (meters.isFinite()) pressureSample = PressureAltitude(meters, event.timestamp)
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    private fun elevationChange(location: Location): ElevationChange? {
+        val barometric = pressureSample?.takeIf {
+            kotlin.math.abs(it.timestamp - location.elapsedRealtimeNanos) <= 5_000_000_000L
+        }
+        if (barometric != null) return elevation.add(barometric.meters, ElevationSource.PRESSURE)
+        if (location.hasAltitude() && location.hasVerticalAccuracy() && location.verticalAccuracyMeters in 0f..20f) {
+            return elevation.add(location.altitude, ElevationSource.GPS)
+        }
+        return null
     }
 
     // ----------------------------------------------------------------- locations
 
     override fun onLocationChanged(location: Location) {
         val trip = store.load()
-        if (trip.state != TripState.RUNNING) return
-        // Reject poor GPS fixes before using them as the next distance anchor.
-        if (!location.hasAccuracy() || location.accuracy > 35f) return
+        if (trip.state != TripState.RUNNING || !listening) return
+        // Ignore cached fixes from before this segment and poor GPS fixes.
+        if (location.elapsedRealtimeNanos < segmentStartedNanos ||
+            !location.hasAccuracy() || location.accuracy !in 0f..35f) return
 
         var distance = trip.distanceKm
+        var idleMillis = trip.idleMillis
         var added = previous == null
+        var plausibleFix = true
+        val measuredSpeed = if (location.hasSpeed()) location.speed * 3.6 else null
         val old = previous
         if (old != null) {
-            val elapsedSeconds = ((location.elapsedRealtimeNanos - old.elapsedRealtimeNanos) / 1e9).coerceAtLeast(0.001)
+            val elapsedNanos = location.elapsedRealtimeNanos - old.elapsedRealtimeNanos
+            if (elapsedNanos <= 0) return
             val segment = old.distanceTo(location)
-            val plausibleSpeed = segment / elapsedSeconds
+            val metersPerSecond = segment / (elapsedNanos / 1e9)
             // Ignore GPS spikes: at most 250 m between fixes and 70 m/s.
-            if (segment in 2f..250f && plausibleSpeed <= 70.0) {
-                distance += segment / 1000.0
-                added = true
+            plausibleFix = segment in 0f..250f && metersPerSecond <= 70.0
+            if (plausibleFix) {
+                idleMillis = (idleMillis ?: 0L) +
+                    confirmedIdleMillis(elapsedNanos / 1_000_000L, segment.toDouble(), measuredSpeed)
+                if (segment >= 2f) {
+                    distance += segment / 1000.0
+                    added = true
+                }
             }
         }
         previous = location
-        val speed = if (location.hasSpeed()) location.speed * 3.6 else 0.0
+        val change = if (plausibleFix) elevationChange(location) else null
+        val speed = measuredSpeed?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
         val max = if (speed in 0.0..250.0 && speed > trip.maxSpeed) speed else trip.maxSpeed
         val updated = trip.copy(
-            distanceKm = distance, maxSpeed = max, speedKmh = speed,
+            distanceKm = distance, maxSpeed = max, speedKmh = speed, idleMillis = idleMillis,
+            ascentMeters = change?.let { (trip.ascentMeters ?: 0.0) + it.ascentMeters } ?: trip.ascentMeters,
+            descentMeters = change?.let { (trip.descentMeters ?: 0.0) + it.descentMeters } ?: trip.descentMeters,
             lastFixAt = System.currentTimeMillis(),
             startLat = trip.startLat ?: location.latitude, startLon = trip.startLon ?: location.longitude,
             lastLat = location.latitude, lastLon = location.longitude
@@ -296,7 +353,8 @@ class RideTrackingService : Service(), LocationListener {
         }
         stopListening()
         val now = System.currentTimeMillis()
-        val minutes = Math.round(trip.elapsedMillis(now) / 60000.0).toInt()
+        val elapsedMillis = trip.elapsedMillis(now)
+        val minutes = Math.round(elapsedMillis / 60000.0).toInt()
         var saved = false
         if (trip.distanceKm > 0.02) {
             val points = db.activePoints(trip.uid)
@@ -304,11 +362,14 @@ class RideTrackingService : Service(), LocationListener {
             val startLon = trip.startLon ?: points.firstOrNull()?.second
             val endLat = trip.lastLat ?: points.lastOrNull()?.first
             val endLon = trip.lastLon ?: points.lastOrNull()?.second
-            val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(trip.startedAt))
+            val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(trip.startedAt))
             saved = db.saveTrip(
                 NewTrip(
                     trip.uid, trip.vehicleId, date, trip.distanceKm, trip.maxSpeed, minutes,
-                    startLat, startLon, endLat, endLon, RouteCodec.encode(points)
+                    startLat, startLon, endLat, endLon, RouteCodec.encode(points),
+                    idleSeconds = trip.idleMillis?.coerceIn(0L, elapsedMillis)?.div(1000L),
+                    ascentMeters = trip.ascentMeters, descentMeters = trip.descentMeters,
+                    activeSeconds = elapsedMillis / 1000L
                 )
             )
         }

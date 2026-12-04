@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private fun placeLabel(place: String, lat: Double?, lon: Double?): String =
     place.ifBlank { GeoNames.coords(lat, lon) }
@@ -125,8 +126,12 @@ internal fun TripsScreen(
                             CardLabel(if (live.state == TripState.IDLE) "Your route appears here during a trip." else "Waiting for a GPS fix…")
                         }
                     }
-                    if (live.state != TripState.IDLE && liveVehicleName.isNotBlank()) {
-                        CardLabel("$liveVehicleName · Max ${live.maxSpeed.toInt()} km/h")
+                    if (live.state != TripState.IDLE) {
+                        if (liveVehicleName.isNotBlank()) CardLabel("$liveVehicleName · Max ${live.maxSpeed.toInt()} km/h")
+                        val elevation = elevationLabel(live.ascentMeters, live.descentMeters)
+                        val idle = live.idleMillis?.let { "Idle ${idleLabel(it / 1000)}" }
+                        val measurements = listOfNotNull(idle, elevation)
+                        if (measurements.isNotEmpty()) CardLabel(measurements.joinToString(" · "))
                     }
                 }
             }
@@ -178,6 +183,7 @@ internal fun TripsScreen(
                             color = Muted, fontSize = 10.sp, maxLines = 2
                         )
                         Text("Max ${trip.maxSpeed.toInt()} km/h · ${trip.durationMinutes} min", color = Muted, fontSize = 10.sp)
+                        trip.ascentMeters?.let { StatusChip("▲ ${fmt(it, 0)} m", Teal) }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(fmt(trip.distanceKm, 2) + " km", color = Teal, fontWeight = FontWeight.Bold)
@@ -195,6 +201,13 @@ internal fun TripsScreen(
         TripDetailDialog(env, trip, tripMileage[trip.id], onlineMaps, onClose = { selectedTripId = null })
     }
 }
+
+private fun idleLabel(seconds: Long): String = if (seconds < 60L) "${seconds} s"
+else if (seconds % 60L == 0L) "${seconds / 60} min"
+else "${seconds / 60} min ${seconds % 60} s"
+
+private fun elevationLabel(ascent: Double?, descent: Double?): String? =
+    if (ascent != null && descent != null) "Climb ${fmt(ascent, 0)} m · Descent ${fmt(descent, 0)} m" else null
 
 @Composable
 private fun TripDetailDialog(
@@ -254,6 +267,13 @@ private fun TripDetailDialog(
                 Text("Distance: " + fmt(trip.distanceKm, 2) + " km", color = White)
                 Text("Duration: ${trip.durationMinutes} min · average " + fmt(avgSpeed, 1) + " km/h", color = White)
                 Text("Maximum speed: " + fmt(trip.maxSpeed, 1) + " km/h", color = White)
+                trip.idleSeconds?.let { idle ->
+                    val share = trip.activeSeconds?.takeIf { it > 0 }?.let { seconds ->
+                        " (${(idle.toDouble() / seconds * 100).roundToInt().coerceIn(0, 100)}% of trip)"
+                    }.orEmpty()
+                    Text("Idle ${idleLabel(idle)}$share", color = White)
+                }
+                elevationLabel(trip.ascentMeters, trip.descentMeters)?.let { Text(it, color = White) }
                 if (mileage != null) {
                     Text(
                         "Mileage: " + fmt(mileage.kmPerL, 2) + " km/L (" + mileage.source + ")", color = Green, fontWeight = FontWeight.Bold

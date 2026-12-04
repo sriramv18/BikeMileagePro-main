@@ -10,7 +10,7 @@ data class ActiveTrip(
     val vehicleId: Long = -1L,
     val state: TripState = TripState.IDLE,
     val startedAt: Long = 0L,
-    val activeMillis: Long = 0L,      // moving time accumulated from finished running segments
+    val activeMillis: Long = 0L,      // time accumulated from finished running segments
     val segmentStart: Long = 0L,      // wall-clock start of the current running segment (0 if paused)
     val lastFixAt: Long = 0L,         // wall-clock time of the last accepted GPS fix
     val distanceKm: Double = 0.0,
@@ -19,7 +19,10 @@ data class ActiveTrip(
     val startLat: Double? = null,
     val startLon: Double? = null,
     val lastLat: Double? = null,
-    val lastLon: Double? = null
+    val lastLon: Double? = null,
+    val idleMillis: Long? = null,
+    val ascentMeters: Double? = null,
+    val descentMeters: Double? = null
 ) {
     fun elapsedMillis(now: Long = System.currentTimeMillis()): Long =
         activeMillis + if (state == TripState.RUNNING && segmentStart > 0L) (now - segmentStart).coerceAtLeast(0L) else 0L
@@ -53,7 +56,9 @@ class ActiveTripStore(context: Context) {
             maxSpeed = readDouble("max_speed"),
             speedKmh = readDouble("speed_kmh"),
             startLat = nullable("start_lat"), startLon = nullable("start_lon"),
-            lastLat = nullable("last_lat"), lastLon = nullable("last_lon")
+            lastLat = nullable("last_lat"), lastLon = nullable("last_lon"),
+            idleMillis = if (prefs.contains("idle_millis")) prefs.getLong("idle_millis", 0L) else null,
+            ascentMeters = nullable("ascent_m"), descentMeters = nullable("descent_m")
         )
     }
 
@@ -72,6 +77,9 @@ class ActiveTripStore(context: Context) {
         putD(e, "speed_kmh", t.speedKmh)
         putN(e, "start_lat", t.startLat); putN(e, "start_lon", t.startLon)
         putN(e, "last_lat", t.lastLat); putN(e, "last_lon", t.lastLon)
+        if (t.idleMillis == null) e.remove("idle_millis") else e.putLong("idle_millis", t.idleMillis)
+        putN(e, "ascent_m", t.ascentMeters)
+        putN(e, "descent_m", t.descentMeters)
         if (sync) e.commit() else e.apply()
     }
 
@@ -80,7 +88,7 @@ class ActiveTripStore(context: Context) {
     }
 
     /**
-     * The process died while a trip was RUNNING. Convert it to PAUSED, counting moving time only
+     * The process died while a trip was RUNNING. Convert it to PAUSED, counting running time only
      * up to the last GPS fix so the dead time is not added to the duration.
      */
     fun settleInterrupted(t: ActiveTrip): ActiveTrip {
