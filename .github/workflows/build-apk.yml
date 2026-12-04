@@ -65,12 +65,12 @@ jobs:
           ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$ANDROID_SIGNING_KEYSTORE_BASE64" ]]; then
-            echo "ERROR: Configure the ANDROID_SIGNING_KEYSTORE_BASE64 repository secret before building."
-            exit 1
+          if [[ -z "$ANDROID_SIGNING_KEYSTORE_BASE64" && -z "$ANDROID_SIGNING_STORE_PASSWORD" && -z "$ANDROID_SIGNING_KEY_ALIAS" && -z "$ANDROID_SIGNING_KEY_PASSWORD" ]]; then
+            echo "::warning::Persistent signing is not configured. Gradle will use a runner-generated debug key. This APK can update an existing installation only if the signing keys match."
+            exit 0
           fi
-          if [[ -z "$ANDROID_SIGNING_STORE_PASSWORD" || -z "$ANDROID_SIGNING_KEY_ALIAS" || -z "$ANDROID_SIGNING_KEY_PASSWORD" ]]; then
-            echo "ERROR: Configure ANDROID_SIGNING_STORE_PASSWORD, ANDROID_SIGNING_KEY_ALIAS, and ANDROID_SIGNING_KEY_PASSWORD repository secrets."
+          if [[ -z "$ANDROID_SIGNING_KEYSTORE_BASE64" || -z "$ANDROID_SIGNING_STORE_PASSWORD" || -z "$ANDROID_SIGNING_KEY_ALIAS" || -z "$ANDROID_SIGNING_KEY_PASSWORD" ]]; then
+            echo "::error::Persistent signing is partially configured. Set all four ANDROID_SIGNING secrets: KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
             exit 1
           fi
           key_path="$RUNNER_TEMP/bikemileagepro-debug.keystore"
