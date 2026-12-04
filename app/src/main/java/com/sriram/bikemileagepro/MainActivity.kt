@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TripMapConfiguration.initialize(this)
         db = TripDatabase(this)
         store = ActiveTripStore(this)
         elm = ElmBleConnection(this, onReadings = { ui.obdReadings = it }) { state, message ->

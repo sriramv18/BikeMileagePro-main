@@ -7,16 +7,19 @@ import kotlin.math.roundToInt
 
 /** Compact text encoding for a route: "lat,lon;lat,lon;..." */
 object RouteCodec {
-    fun encode(points: List<Pair<Double, Double>>, maxPoints: Int = 400): String {
-        if (points.isEmpty()) return ""
-        val n = minOf(points.size, maxPoints)
-        val indices = if (n == 1) listOf(0) else (0 until n).map {
-            (it * (points.size - 1).toDouble() / (n - 1)).roundToInt()
-        }
-        return indices.joinToString(";") {
-            String.format(Locale.US, "%.5f,%.5f", points[it].first, points[it].second)
+    fun sample(points: List<Pair<Double, Double>>, maxPoints: Int = 400): List<Pair<Double, Double>> {
+        if (maxPoints <= 0 || points.isEmpty()) return emptyList()
+        if (points.size <= maxPoints) return points
+        if (maxPoints == 1) return listOf(points.first())
+        return List(maxPoints) { index ->
+            points[(index * (points.size - 1).toDouble() / (maxPoints - 1)).roundToInt()]
         }
     }
+
+    fun encode(points: List<Pair<Double, Double>>, maxPoints: Int = 400): String =
+        sample(points, maxPoints).joinToString(";") { (lat, lon) ->
+            String.format(Locale.US, "%.5f,%.5f", lat, lon)
+        }
 
     fun decode(text: String): List<Pair<Double, Double>> {
         if (text.isBlank()) return emptyList()

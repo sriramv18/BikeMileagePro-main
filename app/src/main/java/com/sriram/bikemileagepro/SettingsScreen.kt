@@ -5,11 +5,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -18,8 +19,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Unit) {
     val prefs = remember { env.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
-    var mapKey by remember { mutableStateOf(prefs.getString("google_maps_api_key", "") ?: "") }
-    var showKey by remember { mutableStateOf(false) }
+    var onlineMaps by remember { mutableStateOf(prefs.getBoolean(ONLINE_TRIP_MAP, true)) }
     var metric by remember {
         mutableStateOf(ChartMetric.entries.firstOrNull { it.name == prefs.getString("chart_metric", "MILEAGE") } ?: ChartMetric.MILEAGE)
     }
@@ -29,7 +29,6 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
     var display by remember {
         mutableStateOf(ChartDisplay.entries.firstOrNull { it.name == prefs.getString("chart_display", "BAR") } ?: ChartDisplay.BAR)
     }
-    var saved by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -68,36 +67,26 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
             }
         }
         item {
-            Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("MAP CONFIGURATION", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    OutlinedTextField(
-                        value = mapKey,
-                        onValueChange = { mapKey = it; saved = false },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Google Maps API key") },
-                        singleLine = true,
-                        visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") }
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = White, unfocusedTextColor = White,
-                            focusedBorderColor = Teal, unfocusedBorderColor = Muted
-                        )
-                    )
-                    Text(
-                        "The current trip route preview is drawn offline and does not require an API key. This setting stores your key for a future Google Maps SDK integration; it does not activate live Google Maps tiles yet. Restrict the key to this Android package and signing certificate in Google Cloud.",
-                        color = Muted, fontSize = 11.sp
-                    )
-                    Button(
-                        onClick = {
-                            prefs.edit().putString("google_maps_api_key", mapKey.trim()).apply()
-                            saved = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("SAVE MAP KEY") }
-                    if (saved) Text("Map key setting saved on this device.", color = Green, fontSize = 11.sp)
+            CardLabel("Trip maps")
+            Spacer(Modifier.height(6.dp))
+            ScreenCard {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(
+                        value = onlineMaps,
+                        role = Role.Switch,
+                        onValueChange = {
+                            onlineMaps = it
+                            prefs.edit().putBoolean(ONLINE_TRIP_MAP, it).apply()
+                        }
+                    ).padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("OpenStreetMap", color = White, fontWeight = FontWeight.SemiBold)
+                        CardLabel("Show map tiles when online. The recorded route is available offline.")
+                    }
+                    Switch(checked = onlineMaps, onCheckedChange = null)
                 }
             }
         }

@@ -142,4 +142,12 @@ class MileageCalcTest {
         assertEquals(1, RouteCodec.decode(RouteCodec.encode(listOf(13.1 to 80.2))).size)
         assertTrue(RouteCodec.decode("").isEmpty())
     }
+
+    @Test fun liveMapSamplesWholeRouteWithoutRoundingItsEndpoints() {
+        val points = (0 until 501).map { 13.012345678 + it * 0.000001 to 80.012345678 }
+        val sampled = RouteCodec.sample(points, 200)
+        assertEquals(200, sampled.size)
+        assertEquals(points.first(), sampled.first())
+        assertEquals(points.last(), sampled.last())
+    }
 }

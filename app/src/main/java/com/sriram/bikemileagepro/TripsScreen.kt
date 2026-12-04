@@ -40,6 +40,9 @@ internal fun TripsScreen(
     val ui = env.ui
     val live = ui.live
     val context = env.context
+    val onlineMaps = remember(context) {
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean(ONLINE_TRIP_MAP, true)
+    }
     var selectedTripId by remember { mutableStateOf<Long?>(null) }
     val selectedTrip = trips.firstOrNull { it.id == selectedTripId }
     val liveVehicleName = remember(live.vehicleId, env.ui.dataVersion) {
@@ -88,7 +91,7 @@ internal fun TripsScreen(
     var route by remember(live.uid) { mutableStateOf(emptyList<Pair<Double, Double>>()) }
     LaunchedEffect(live.uid, live.lastFixAt) {
         if (live.uid.isNotEmpty()) {
-            route = withContext(Dispatchers.IO) { env.db.activePoints(live.uid).takeLast(200) }
+            route = withContext(Dispatchers.IO) { RouteCodec.sample(env.db.activePoints(live.uid)) }
         }
     }
 
@@ -115,7 +118,7 @@ internal fun TripsScreen(
                         if (live.state == TripState.RUNNING) StatusChip("Live", Teal)
                         if (live.state == TripState.PAUSED) StatusChip("Paused", Orange)
                     }
-                    if (route.isNotEmpty()) RouteMap(route, height = 118.dp)
+                    if (route.isNotEmpty()) TripMap(route, onlineMaps, live = true, height = 180.dp)
                     else Box(Modifier.fillMaxWidth().heightIn(min = 105.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Default.Route, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
@@ -189,12 +192,14 @@ internal fun TripsScreen(
     }
 
     selectedTrip?.let { trip ->
-        TripDetailDialog(env, trip, tripMileage[trip.id], onClose = { selectedTripId = null })
+        TripDetailDialog(env, trip, tripMileage[trip.id], onlineMaps, onClose = { selectedTripId = null })
     }
 }
 
 @Composable
-private fun TripDetailDialog(env: Env, trip: TripRecord, mileage: TripMileage?, onClose: () -> Unit) {
+private fun TripDetailDialog(
+    env: Env, trip: TripRecord, mileage: TripMileage?, onlineMaps: Boolean, onClose: () -> Unit
+) {
     var startPlace by remember(trip.id) { mutableStateOf(trip.startPlace) }
     var endPlace by remember(trip.id) { mutableStateOf(trip.endPlace) }
     var fuelText by remember(trip.id) { mutableStateOf(trip.fuelUsedLitres?.let { fmt(it, 2) } ?: "") }
@@ -228,8 +233,7 @@ private fun TripDetailDialog(env: Env, trip: TripRecord, mileage: TripMileage?, 
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(trip.date, color = Muted)
                 if (route.isNotEmpty()) {
-                    RouteMap(route)
-                    Text("● start    ● end  (route preview, no map key needed)", color = Muted, fontSize = 10.sp)
+                    TripMap(route, onlineMaps)
                 } else {
                     Text("No route was recorded for this trip.", color = Muted, fontSize = 11.sp)
                 }
