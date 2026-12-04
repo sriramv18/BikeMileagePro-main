@@ -77,7 +77,11 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
             CardLabel("Permissions")
             Spacer(Modifier.height(6.dp))
             ScreenCard {
-                SettingsRow("Location", if (env.ui.hasLocationPermission) "Allowed" else "Off", env.actions::openAppSettings)
+                Column {
+                    SettingsRow("Location", if (env.ui.hasLocationPermission) "Allowed" else "Off", env.actions::openAppSettings)
+                    HorizontalDivider(color = CardBorder)
+                    SettingsRow("Ride notifications", if (env.ui.rideNotificationsEnabled) "Allowed" else "Off", env.actions::openRideNotificationSettings)
+                }
             }
         }
         item {

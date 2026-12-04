@@ -5,7 +5,7 @@ import android.content.Context
 enum class TripState { IDLE, RUNNING, PAUSED }
 
 /** The single in-progress trip. Persisted so it survives process death and app restarts. */
-data class ActiveTrip(
+internal data class ActiveTrip(
     val uid: String = "",
     val vehicleId: Long = -1L,
     val state: TripState = TripState.IDLE,
@@ -22,13 +22,15 @@ data class ActiveTrip(
     val lastLon: Double? = null,
     val idleMillis: Long? = null,
     val ascentMeters: Double? = null,
-    val descentMeters: Double? = null
+    val descentMeters: Double? = null,
+    val bluetoothAddress: String? = null,
+    val bluetoothLink: RideLink? = null
 ) {
     fun elapsedMillis(now: Long = System.currentTimeMillis()): Long =
         activeMillis + if (state == TripState.RUNNING && segmentStart > 0L) (now - segmentStart).coerceAtLeast(0L) else 0L
 }
 
-class ActiveTripStore(context: Context) {
+internal class ActiveTripStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("active_trip", Context.MODE_PRIVATE)
 
     private fun readDouble(key: String): Double =
@@ -58,7 +60,9 @@ class ActiveTripStore(context: Context) {
             startLat = nullable("start_lat"), startLon = nullable("start_lon"),
             lastLat = nullable("last_lat"), lastLon = nullable("last_lon"),
             idleMillis = if (prefs.contains("idle_millis")) prefs.getLong("idle_millis", 0L) else null,
-            ascentMeters = nullable("ascent_m"), descentMeters = nullable("descent_m")
+            ascentMeters = nullable("ascent_m"), descentMeters = nullable("descent_m"),
+            bluetoothAddress = prefs.getString("bluetooth_address", null),
+            bluetoothLink = RideLink.entries.firstOrNull { it.name == prefs.getString("bluetooth_link", null) }
         )
     }
 
@@ -78,6 +82,8 @@ class ActiveTripStore(context: Context) {
         putN(e, "start_lat", t.startLat); putN(e, "start_lon", t.startLon)
         putN(e, "last_lat", t.lastLat); putN(e, "last_lon", t.lastLon)
         if (t.idleMillis == null) e.remove("idle_millis") else e.putLong("idle_millis", t.idleMillis)
+        e.putString("bluetooth_address", t.bluetoothAddress)
+        e.putString("bluetooth_link", t.bluetoothLink?.name)
         putN(e, "ascent_m", t.ascentMeters)
         putN(e, "descent_m", t.descentMeters)
         if (sync) e.commit() else e.apply()

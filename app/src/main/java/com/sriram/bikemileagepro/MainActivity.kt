@@ -2,6 +2,7 @@ package com.sriram.bikemileagepro
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
@@ -27,6 +28,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,11 +51,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var db: TripDatabase
     private lateinit var store: ActiveTripStore
-    private lateinit var elm: ElmBleConnection
+    private val obd by lazy { RideObdConnection.get(this) }
     private val ui = UiState()
     private val handler = Handler(Looper.getMainLooper())
     private val appPrefs by lazy { getSharedPreferences("app_state", MODE_PRIVATE) }
@@ -63,6 +71,8 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         refreshLocationState()
+        refreshRideNotifications()
+        maybeConnectClassic()
         if (ui.hasLocationPermission && !ui.locationEnabled) ui.showLocationDialog = true
     }
 
@@ -75,7 +85,8 @@ class MainActivity : ComponentActivity() {
                     val km = intent?.getDoubleExtra(RideTrackingService.EXTRA_DISTANCE, 0.0) ?: 0.0
                     Toast.makeText(
                         this@MainActivity,
-                        if (saved) "Trip saved (${fmt(km, 2)} km)." else "Trip ended — too short to save (under 20 m).",
+                        intent?.getStringExtra(RideTrackingService.EXTRA_RESULT_MESSAGE)
+                            ?: if (saved) "Trip saved (${fmt(km, 2)} km)." else "Trip ended — too short to save (under 20 m).",
                         Toast.LENGTH_LONG
                     ).show()
                     ui.dataVersion++
@@ -99,17 +110,22 @@ class MainActivity : ComponentActivity() {
         TripMapConfiguration.initialize(this)
         db = TripDatabase(this)
         store = ActiveTripStore(this)
-        elm = ElmBleConnection(this, onReadings = { ui.obdReadings = it }) { state, message ->
-            ui.obdState = state
-            ui.obdMessage = message
-            if (state == ObdState.DISCONNECTED || state == ObdState.ERROR) ui.connectedName = ""
-            // Automatic ride mode requires BOTH GPS and a live OBD Bluetooth connection.
-            if (state == ObdState.ADAPTER_READY || state == ObdState.ECU_READY) {
+        lifecycleScope.launch {
+            obd.state.collect { connection ->
+                ui.obdState = connection.status
+                ui.obdMessage = connection.message
+                ui.connectedName = connection.deviceName.takeIf {
+                    connection.status != ObdState.DISCONNECTED && connection.status != ObdState.ERROR
+                }.orEmpty()
+                ui.obdReadings = connection.readings
+                ui.obdVehicleId = connection.vehicleId
                 maybeAutoStartTrip()
-            } else if (state == ObdState.DISCONNECTED || state == ObdState.ERROR) {
-                stopTripForLostPrerequisite("Bluetooth OBD connection lost")
             }
         }
+        lifecycle.addObserver(LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) maybeAutoStartTrip()
+        })
+        if (intent.action == RideTrackingService.ACTION_SHOW_TRIPS) ui.openTripsRequest++
         db.vehicles() // guarantees at least one vehicle exists
         // If the process died while a trip was running, convert it to PAUSED so it can be resumed or saved.
         val saved = store.load()
@@ -128,24 +144,22 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- automatic ride lifecycle
 
-    /** Start only when GPS is enabled and the BLE adapter has completed its connection setup. */
     private fun maybeAutoStartTrip() {
+        if (!obd.pendingAutoStart || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         refreshLocationState()
-        if (!ui.hasLocationPermission || !ui.locationEnabled) return
-        if (ui.obdState != ObdState.ADAPTER_READY && ui.obdState != ObdState.ECU_READY) return
-        val vehicleId = actions.savedVehicleId().takeIf { it >= 0L } ?: db.vehicles().firstOrNull()?.id ?: -1L
-        if (vehicleId < 0L || store.load().state != TripState.IDLE) return
+        if (!ui.hasLocationPermission || !ui.locationEnabled || !obd.state.value.ready) return
+        obd.markAutoStartHandled()
+        val vehicleId = obd.state.value.vehicleId ?: db.vehicles().firstOrNull()?.id ?: return
+        if (store.load().state != TripState.IDLE) return
         appPrefs.edit().putLong("selected_vehicle", vehicleId).apply()
         sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId)
-        Toast.makeText(this, "Auto trip started: GPS and Bluetooth connected", Toast.LENGTH_SHORT).show()
     }
 
-    /** A lost prerequisite ends and saves the active trip exactly once. */
-    private fun stopTripForLostPrerequisite(reason: String) {
-        if (store.load().state != TripState.IDLE) {
-            sendServiceAction(RideTrackingService.ACTION_STOP, false)
-            Toast.makeText(this, "Trip automatically stopped: $reason", Toast.LENGTH_LONG).show()
-        }
+    private fun maybeConnectClassic() {
+        val vehicleId = db.vehicles().let { vehicles ->
+            vehicles.firstOrNull { it.id == actions.savedVehicleId() } ?: vehicles.firstOrNull()
+        }?.id ?: return
+        obd.findConnectedClassic()?.let { obd.connect(it, vehicleId) }
     }
 
     // ---------------------------------------------------------------- state sync
@@ -168,6 +182,12 @@ class MainActivity : ComponentActivity() {
         ui.locationEnabled = gpsEnabled()
     }
 
+    private fun refreshRideNotifications() {
+        val notifications = getSystemService(NotificationManager::class.java)
+        ui.rideNotificationsEnabled = notifications != null && notifications.areNotificationsEnabled() &&
+            notifications.getNotificationChannel(RideTrackingService.CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
     private fun requestNeededPermissions() {
         val required = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -187,7 +207,13 @@ class MainActivity : ComponentActivity() {
     private fun sendServiceAction(action: String, foreground: Boolean, vehicleId: Long = -1L) {
         val intent = Intent(this, RideTrackingService::class.java).setAction(action)
         if (vehicleId >= 0L) intent.putExtra(RideTrackingService.EXTRA_VEHICLE_ID, vehicleId)
-        if (foreground && Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        try {
+            if (foreground) startForegroundService(intent) else startService(intent)
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "Check the app’s location and Bluetooth permissions.", Toast.LENGTH_LONG).show()
+        } catch (_: IllegalStateException) {
+            Toast.makeText(this, "Open Bike Mileage Pro to control the ride.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private val actions = object : AppActions {
@@ -202,12 +228,16 @@ class MainActivity : ComponentActivity() {
                 return
             }
             if (!ui.locationEnabled) { ui.showLocationDialog = true; return }
-            if (ui.live.state != TripState.IDLE) {
+            if (!obd.state.value.ready) {
+                Toast.makeText(this@MainActivity, "Connect your bike’s Bluetooth adapter first.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (store.load().state != TripState.IDLE) {
                 Toast.makeText(this@MainActivity, "A trip is already in progress.", Toast.LENGTH_SHORT).show()
                 return
             }
+            obd.markAutoStartHandled()
             sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId)
-            Toast.makeText(this@MainActivity, "Trip tracking started", Toast.LENGTH_SHORT).show()
         }
 
         override fun pauseTrip() = sendServiceAction(RideTrackingService.ACTION_PAUSE, false)
@@ -238,13 +268,24 @@ class MainActivity : ComponentActivity() {
 
         override fun scanBle() = startScan()
         override fun connectBle(device: ScannedDevice) = connectDevice(device)
-        override fun refreshObdReadings() = elm.refreshReadings()
-        override fun disconnectBle() { elm.disconnect(); ui.connectedName = "" }
+        override fun pairedClassicDevices() = obd.pairedClassicDevices()
+        override fun refreshObdReadings() = obd.refreshReadings()
+        override fun disconnectBle() = obd.disconnect(byUser = true)
 
         override fun requestPermissions() = requestNeededPermissions()
         override fun openLocationSettings() {
             startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
+        override fun openRideNotificationSettings() {
+            val notifications = getSystemService(NotificationManager::class.java)
+            val channelBlocked = notifications != null && notifications.areNotificationsEnabled() &&
+                notifications.getNotificationChannel(RideTrackingService.CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+            val settings = Intent(if (channelBlocked) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            if (channelBlocked) settings.putExtra(Settings.EXTRA_CHANNEL_ID, RideTrackingService.CHANNEL_ID)
+            startActivity(settings)
+        }
+
         override fun openAppSettings() {
             startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
@@ -310,9 +351,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("MissingPermission")
     private fun addResult(r: ScanResult) {
         val name = (try { r.scanRecord?.deviceName ?: r.device.name } catch (_: SecurityException) { null }) ?: ""
-        val upper = name.uppercase()
-        val likely = listOf("OBD", "ELM", "VLINK", "VGATE", "ICAR", "LELINK", "VIECAR", "CARISTA", "KONNWEI", "OBDLINK", "V-LINK")
-            .any { upper.contains(it) }
+        val likely = looksLikeObd(name)
         scanFound[r.device.address] = ScannedDevice(
             name.ifBlank { "Unnamed BLE device" }, r.device.address, r.rssi, likely, r.device
         )
@@ -337,13 +376,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun connectDevice(d: ScannedDevice) {
-        if (!bleAllowed()) return
+    private fun connectDevice(device: ScannedDevice) {
+        if (!device.classic && !bleAllowed()) return
         stopScan()
-        ui.connectedName = d.name
-        ui.obdVehicleId = actions.savedVehicleId()
-        ui.obdReadings = ObdReadings()
-        elm.connect(d.device)
+        val vehicleId = db.vehicles().let { vehicles ->
+            vehicles.firstOrNull { it.id == actions.savedVehicleId() } ?: vehicles.firstOrNull()
+        }?.id ?: return
+        obd.connect(device, vehicleId)
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -357,13 +396,22 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(receiver, filter)
         refreshLocationState()
-        maybeAutoStartTrip()
+        refreshRideNotifications()
+        syncLive()
+        ui.dataVersion++
+        maybeConnectClassic()
         // First time the app is opened with permission but location switched off: ask to turn it on.
         if (ui.hasLocationPermission && !ui.locationEnabled && !promptedOnce) {
             promptedOnce = true
             ui.showLocationDialog = true
         }
         handler.post(ticker)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == RideTrackingService.ACTION_SHOW_TRIPS) ui.openTripsRequest++
     }
 
     private var promptedOnce = false
@@ -376,7 +424,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         stopScan()
-        if (isFinishing) elm.disconnect()
         try { db.close() } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -411,14 +458,22 @@ private fun MileageTheme(content: @Composable () -> Unit) {
 }
 
 private enum class Screen(val label: String) {
-    HOME("Dashboard"), VEHICLE("Vehicle"), TRIPS("Trip"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel")
+    HOME("Dashboard"), VEHICLE("Vehicle"), TRIPS("Trip"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel"),
+    TRIP_DETAILS("Trip details"), TRIP_MAP("Trip map")
+
 }
 
 @Composable
 private fun MileageApp(env: Env) {
     val ui = env.ui
     val db = env.db
-    var selected by remember { mutableStateOf(Screen.HOME) }
+    var selected by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var selectedTripId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var liveMapTripUid by rememberSaveable { mutableStateOf<String?>(null) }
+    val tripListState = rememberLazyListState()
+    LaunchedEffect(ui.openTripsRequest) {
+        if (ui.openTripsRequest > 0) selected = Screen.TRIPS
+    }
     var settingsReturn by remember { mutableStateOf(Screen.HOME) }
     var savedFuelVehicle by remember { mutableStateOf<Long?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -435,6 +490,12 @@ private fun MileageApp(env: Env) {
 
     val details = remember(version, vehicle.id) { vehicleDetails(env.context, vehicle.id) }
     val trips = remember(version, vehicle.id) { db.trips(vehicle.id) }
+    LaunchedEffect(selected, ui.live.state, trips) {
+        if (selected == Screen.TRIP_MAP && ui.live.state == TripState.IDLE) {
+            selectedTripId = trips.firstOrNull { it.uid == liveMapTripUid }?.id
+            selected = if (selectedTripId == null) Screen.TRIPS else Screen.TRIP_DETAILS
+        }
+    }
     val fuels = remember(version, vehicle.id) { db.fuels(vehicle.id) }
     val intervals = remember(fuels) { MileageCalc.intervals(fuels) }
     val overall = remember(intervals, trips) { MileageCalc.overall(intervals, trips) }
@@ -449,17 +510,19 @@ private fun MileageApp(env: Env) {
         selected = when (selected) {
             Screen.ADD_FUEL -> Screen.FUEL
             Screen.SETTINGS -> settingsReturn
+            Screen.TRIP_DETAILS, Screen.TRIP_MAP -> Screen.TRIPS
             else -> Screen.HOME
         }
     }
     BackHandler(enabled = selected != Screen.HOME, onBack = closeScreen)
 
+    val fullScreen = selected in listOf(Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP)
     Scaffold(
         containerColor = Ink,
-        contentWindowInsets = if (selected == Screen.ADD_FUEL) WindowInsets.safeDrawing
+        contentWindowInsets = if (fullScreen) WindowInsets.safeDrawing
         else WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         bottomBar = {
-            if (selected != Screen.ADD_FUEL) {
+            if (!fullScreen) {
                 ScreenNavigation(selected) {
                     selected = it
                     refresh++
@@ -495,7 +558,18 @@ private fun MileageApp(env: Env) {
                     Screen.VEHICLE -> VehicleScreen(
                         appEnv, vehicles, vehicle, details, overall, fuels, onSelect = { vehicleId = it }
                     )
-                    Screen.TRIPS -> TripsScreen(appEnv, vehicle, trips, tripMileage, overall, onOpenVehicle = { selected = Screen.VEHICLE })
+                    Screen.TRIPS -> TripsScreen(
+                        appEnv, vehicle, trips, tripMileage, overall, tripListState,
+                        onOpenVehicle = { selected = Screen.VEHICLE },
+                        onOpenTrip = { id -> selectedTripId = id; selected = Screen.TRIP_DETAILS },
+                        onOpenMap = { liveMapTripUid = ui.live.uid; selected = Screen.TRIP_MAP }
+                    )
+                    Screen.TRIP_DETAILS -> {
+                        val trip = trips.firstOrNull { it.id == selectedTripId }
+                        if (trip != null) TripDetailsScreen(appEnv, trip, tripMileage[trip.id], onDeleted = closeScreen)
+                        else EmptyState("Trip unavailable", "Go back to your saved trips.")
+                    }
+                    Screen.TRIP_MAP -> LiveTripMapScreen(appEnv, overall.takeIf { it > 0 && ui.live.vehicleId == vehicle.id })
                     Screen.FUEL -> FuelScreen(appEnv, fuels, intervals, overall, saved = savedFuelVehicle == vehicle.id)
                     Screen.ADD_FUEL -> AddFuelScreen(appEnv, vehicle, fuels, overall) {
                         savedFuelVehicle = vehicle.id
@@ -560,7 +634,7 @@ private fun TopHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val showBack = screen == Screen.SETTINGS || screen == Screen.ADD_FUEL
+        val showBack = screen in listOf(Screen.SETTINGS, Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP)
         if (showBack) {
             HeaderIcon(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         }

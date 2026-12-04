@@ -1,7 +1,5 @@
 package com.sriram.bikemileagepro
 
-import android.annotation.SuppressLint
-import android.bluetooth.BluetoothManager
 import android.content.Context
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -196,48 +194,9 @@ private fun AddVehicleDialog(
     )
 }
 
-@SuppressLint("MissingPermission")
 @Composable
 private fun BluetoothCard(env: Env) {
-    val context = env.context
     val ui = env.ui
-    val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-    val bluetoothAdapter = bluetoothManager?.adapter
-
-    // Detect if phone's native Bluetooth is ON and actively connected to a paired device
-    val activeDevice = remember(ui.dataVersion) {
-        try {
-            if (bluetoothAdapter?.isEnabled == true) {
-                bluetoothAdapter.bondedDevices?.firstOrNull { device ->
-                    try {
-                        val method = device.javaClass.getMethod("isConnected")
-                        method.invoke(device) as? Boolean == true
-                    } catch (_: Exception) {
-                        false
-                    }
-                }
-            } else null
-        } catch (_: SecurityException) {
-            null
-        }
-    }
-
-    // Automatically connect Classic OBD transport when phone Bluetooth is connected to the bike
-    LaunchedEffect(activeDevice) {
-        if (activeDevice != null && ui.obdState == ObdState.DISCONNECTED) {
-            val deviceName = try { activeDevice.name ?: "Bike OBD" } catch (_: SecurityException) { "Bike OBD" }
-            val connection = ElmClassicConnection(context, env.db) { state, msg, fuelConsumed ->
-                ui.obdState = state
-                ui.obdMessage = msg
-                ui.connectedName = deviceName
-                if (fuelConsumed != null) {
-                    ObdFuelStore.latestFuelReading = fuelConsumed
-                }
-                env.bump()
-            }
-            connection.connect(activeDevice)
-        }
-    }
 
     val connected = ui.obdState == ObdState.ECU_READY || ui.obdState == ObdState.ADAPTER_READY
     val busy = ui.obdState == ObdState.CONNECTING || ui.obdState == ObdState.DISCOVERING
@@ -267,8 +226,13 @@ private fun BluetoothCard(env: Env) {
             if (showDevices && !connected) {
                 CardLabel(ui.scanMessage)
                 ui.scanResults.forEach { device ->
-                    TextButton(onClick = { env.actions.connectBle(device) }, enabled = !busy) {
-                        Text(device.name)
+                    TextButton(onClick = { env.actions.connectBle(device) }, enabled = !busy) { Text(device.name) }
+                }
+                val paired = remember(ui.scanMessage, ui.scanning) { env.actions.pairedClassicDevices() }
+                if (paired.isNotEmpty()) {
+                    CardLabel("Paired Classic adapters")
+                    paired.forEach { device ->
+                        TextButton(onClick = { env.actions.connectBle(device) }, enabled = !busy) { Text(device.name) }
                     }
                 }
             }

@@ -71,16 +71,20 @@ internal fun TripMap(
     points: List<Pair<Double, Double>>,
     onlineMaps: Boolean,
     live: Boolean = false,
-    height: Dp = 190.dp
+    height: Dp = 190.dp,
+    modifier: Modifier = Modifier.fillMaxWidth().height(height)
 ) {
     val validPoints = remember(points) {
         points.filter { (lat, lon) -> lat in -90.0..90.0 && lon in -180.0..180.0 }
     }
-    if (validPoints.isEmpty()) return
-    if (onlineMaps && rememberHasInternet()) {
-        OpenStreetRoute(validPoints, live, height)
+    if (validPoints.isEmpty()) {
+        Box(modifier.background(Ink), contentAlignment = Alignment.Center) {
+            CardLabel(if (live) "Waiting for GPS route points…" else "No route was recorded for this trip.")
+        }
+    } else if (onlineMaps && rememberHasInternet()) {
+        OpenStreetRoute(validPoints, live, modifier)
     } else {
-        RouteMap(validPoints, height = height)
+        RouteMap(validPoints, height = height, modifier = modifier)
     }
 }
 
@@ -109,7 +113,7 @@ private fun ConnectivityManager.hasValidatedNetwork(): Boolean =
     getNetworkCapabilities(activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 
 @Composable
-private fun OpenStreetRoute(points: List<Pair<Double, Double>>, live: Boolean, height: Dp) {
+private fun OpenStreetRoute(points: List<Pair<Double, Double>>, live: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val uriHandler = LocalUriHandler.current
@@ -188,7 +192,7 @@ private fun OpenStreetRoute(points: List<Pair<Double, Double>>, live: Boolean, h
         if (laidOut && live && follow) map.controller.setCenter(route.last())
     }
 
-    Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp))) {
+    Box(modifier.clip(RoundedCornerShape(14.dp))) {
         AndroidView(
             modifier = Modifier.matchParentSize(),
             factory = {

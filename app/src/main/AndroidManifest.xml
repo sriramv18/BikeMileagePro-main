@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -34,6 +35,7 @@
         <service
             android:name=".RideTrackingService"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:stopWithTask="false"
+            android:foregroundServiceType="location|connectedDevice" />
     </application>
 </manifest>

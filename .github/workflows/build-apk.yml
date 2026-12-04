@@ -50,7 +50,7 @@ jobs:
             echo "ERROR: app/build.gradle.kts must declare versionName = \"1.0.6\""
             exit 1
           fi
-          if ! grep -Fq 'android:foregroundServiceType="location"' app/src/main/AndroidManifest.xml; then
+          if ! grep -Eq 'android:foregroundServiceType="([^"]*\|)?location(\|[^"]*)?"' app/src/main/AndroidManifest.xml; then
             echo "ERROR: RideTrackingService location foreground-service type is missing from AndroidManifest.xml"
             exit 1
           fi

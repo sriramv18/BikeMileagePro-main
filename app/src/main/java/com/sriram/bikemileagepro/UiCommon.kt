@@ -51,7 +51,7 @@ internal val AppFont = FontFamily(
 
 internal data class ScannedDevice(
     val name: String, val address: String, val rssi: Int,
-    val likelyObd: Boolean, val device: BluetoothDevice
+    val likelyObd: Boolean, val device: BluetoothDevice, val classic: Boolean = false
 )
 
 /** Everything the UI reads from the Activity. All fields are Compose state. */
@@ -62,6 +62,8 @@ internal class UiState {
     var dataVersion by mutableIntStateOf(0)
     var hasLocationPermission by mutableStateOf(false)
     var locationEnabled by mutableStateOf(true)
+    var rideNotificationsEnabled by mutableStateOf(true)
+    var openTripsRequest by mutableIntStateOf(0)
     var showLocationDialog by mutableStateOf(false)
     var obdVehicleId by mutableStateOf<Long?>(null)
     var obdReadings by mutableStateOf(ObdReadings())
@@ -85,10 +87,12 @@ internal interface AppActions {
     fun discardRecovered()
     fun scanBle()
     fun connectBle(device: ScannedDevice)
+    fun pairedClassicDevices(): List<ScannedDevice>
     fun refreshObdReadings()
     fun disconnectBle()
     fun requestPermissions()
     fun openLocationSettings()
+    fun openRideNotificationSettings()
     fun openAppSettings()
     fun openMap(lat: Double, lon: Double, label: String)
 }
