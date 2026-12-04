@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -29,15 +31,16 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 
-internal val Ink = Color(0xFF08131F)
-internal val Panel = Color(0xFF122334)
-internal val Panel2 = Color(0xFF182D40)
-internal val Teal = Color(0xFF36D6C3)
-internal val Muted = Color(0xFF91A5B8)
-internal val White = Color(0xFFF4F8FC)
+internal val Ink = Color(0xFF121927)
+internal val Panel = Color(0xFF182335)
+internal val Panel2 = Color(0xFF1C2B40)
+internal val Teal = Color(0xFF2CB9F0)
+internal val Muted = Color(0xFF9AA9BF)
+internal val White = Color(0xFFF7F9FF)
 internal val Orange = Color(0xFFFFB86B)
 internal val Green = Color(0xFF64D6A2)
 internal val Red = Color(0xFFFF8E8E)
+internal val DashboardFont = FontFamily(Font(R.font.ubuntu_bold, FontWeight.Bold))
 
 internal data class ScannedDevice(
     val name: String, val address: String, val rssi: Int,
@@ -53,6 +56,8 @@ internal class UiState {
     var hasLocationPermission by mutableStateOf(false)
     var locationEnabled by mutableStateOf(true)
     var showLocationDialog by mutableStateOf(false)
+    var obdVehicleId by mutableStateOf<Long?>(null)
+    var obdReadings by mutableStateOf(ObdReadings())
     var obdState by mutableStateOf(ObdState.DISCONNECTED)
     var obdMessage by mutableStateOf("Not connected")
     var connectedName by mutableStateOf("")
@@ -73,6 +78,7 @@ internal interface AppActions {
     fun discardRecovered()
     fun scanBle()
     fun connectBle(device: ScannedDevice)
+    fun refreshObdReadings()
     fun disconnectBle()
     fun requestPermissions()
     fun openLocationSettings()

@@ -1,6 +1,7 @@
 package com.sriram.bikemileagepro
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,7 +15,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -24,10 +28,10 @@ import androidx.compose.ui.unit.sp
 internal fun DashboardScreen(
     env: Env, vehicle: Vehicle, overall: Double, totalKm: Double, spend: Double,
     fuels: List<FuelRecord>, trips: List<TripRecord>, intervals: List<FuelInterval>,
-    tripMileage: Map<Long, TripMileage?>, onOpenTrips: () -> Unit, onOpenFuel: () -> Unit
+    tripMileage: Map<Long, TripMileage?>, onOpenTrips: () -> Unit, onOpenFuel: () -> Unit,
+    onOpenVehicle: () -> Unit
 ) {
-    val ui = env.ui
-    val live = ui.live
+    val live = env.ui.live
 
     // Tab state: 0 for Summary, 1 for Charts
     var selectedTab by remember { mutableStateOf(0) }
@@ -46,7 +50,7 @@ internal fun DashboardScreen(
 
     val buckets = remember(metric, period, intervals, trips, fuels) {
         val all = when (metric) {
-            ChartMetric.MILEAGE -> MileageCalc.mileageBuckets(intervals, period)
+            ChartMetric.MILEAGE -> MileageCalc.mileageBuckets(intervals, period, trips)
             ChartMetric.DISTANCE -> MileageCalc.distanceBuckets(trips, period)
             ChartMetric.SPEND -> MileageCalc.spendBuckets(fuels, period)
             ChartMetric.TRIPS -> MileageCalc.tripBuckets(trips, period)
@@ -75,20 +79,19 @@ internal fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Your ride, measured.", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        listOf(vehicle.name, vehicle.variant, vehicle.year).filter { it.isNotBlank() }.joinToString(" · "),
-                        color = Muted, fontSize = 12.sp
-                    )
-                }
-                when (live.state) {
-                    TripState.RUNNING -> StatusChip("● TRACKING", Teal)
-                    TripState.PAUSED -> StatusChip("❚❚ PAUSED", Orange)
-                    TripState.IDLE -> StatusChip("● READY", Teal)
-                }
+            DashboardHero(
+                vehicleName = vehicle.name,
+                onOpenVehicle = onOpenVehicle
+            )
+        }
+        if (live.state != TripState.IDLE) {
+            item {
+                if (live.state == TripState.RUNNING) StatusChip("● TRACKING", Teal)
+                else StatusChip("❚❚ PAUSED", Orange)
             }
+        }
+        if (selectedTab == 0) {
+            item { BikePhotoCard(vehicle.name, onEnterModel = onOpenVehicle) }
         }
 
         // Tab Selector (Summary vs Charts)
@@ -119,15 +122,18 @@ internal fun DashboardScreen(
                     shape = RoundedCornerShape(24.dp), color = Panel,
                     border = BorderStroke(1.dp, Color(0xFF254357))
                 ) {
-                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF173B49), Panel))).padding(20.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF183750), Panel))).padding(20.dp)) {
                         Text("OVERALL FUEL MILEAGE", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(if (overall > 0) fmt(overall) else "--", color = Teal, fontSize = 54.sp, fontWeight = FontWeight.ExtraBold)
                             Text(" km/L", Modifier.padding(bottom = 9.dp), color = White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Text(
-                            if (overall > 0) "${intervals.size} full-tank interval(s) · weighted by distance and litres"
-                            else "Mileage pending: save two full-tank entries with increasing odometer readings",
+                            when {
+                                intervals.isNotEmpty() -> "${intervals.size} full-tank interval(s) · total km ÷ total litres"
+                                overall > 0 -> "Based on trips with recorded fuel used"
+                                else -> "Log two full tanks with increasing odometer readings, or record fuel used on a trip."
+                            },
                             color = Muted, fontSize = 11.sp
                         )
                         Spacer(Modifier.height(15.dp))
@@ -253,7 +259,7 @@ internal fun DashboardScreen(
                         if (buckets.isEmpty()) {
                             Text(
                                 when (metric) {
-                                    ChartMetric.MILEAGE -> "Mileage appears after two full-tank fuel entries."
+                                    ChartMetric.MILEAGE -> "Log two full tanks or record fuel used on a trip."
                                     ChartMetric.DISTANCE -> "Distance appears after you save a trip."
                                     ChartMetric.SPEND -> "Spend appears after you save a fuel entry."
                                     ChartMetric.TRIPS -> "Trip count appears after you save a trip."
@@ -345,6 +351,47 @@ private fun TripCountPill(label: String, count: Int, tint: Color) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("$label: ", color = Muted, fontSize = 11.sp)
             Text(count.toString(), color = tint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+    }
+}
+
+
+@Composable
+private fun DashboardHero(vehicleName: String, onOpenVehicle: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = "Open vehicle", onClick = onOpenVehicle)
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            drawRect(
+                Brush.radialGradient(
+                    listOf(Color(0xFF195C88), Ink),
+                    center = Offset(size.width * 0.53f, size.height * 0.52f),
+                    radius = size.width * 0.57f
+                )
+            )
+            val center = Offset(size.width * 0.75f, size.height * 0.60f)
+            for (ring in 0..3) {
+                drawCircle(
+                    color = Color(0xFF2589BD).copy(alpha = 0.23f),
+                    radius = size.width * (0.20f + ring * 0.095f),
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 27.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Text("BIKE MILEAGE PRO", color = Muted, fontSize = 14.sp)
+            Text(
+                "Dashboard", color = White, fontSize = 39.sp, lineHeight = 46.sp,
+                fontFamily = DashboardFont, fontWeight = FontWeight.Bold
+            )
+            Text(vehicleName.uppercase(), color = Color(0xFF62A6FF), fontSize = 15.sp)
+            Spacer(Modifier.height(5.dp))
+            Box(Modifier.width(64.dp).height(4.dp).clip(RoundedCornerShape(50)).background(Color(0xFFF04449)))
         }
     }
 }

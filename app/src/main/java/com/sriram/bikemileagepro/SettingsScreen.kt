@@ -98,7 +98,7 @@ internal fun SettingsScreen(env: Env) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("FUEL & DATA", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     val auto = prefs.getBoolean("fuel_auto_read", false)
-                    Text("Bluetooth fuel auto-read: ${if (auto) "Enabled" else "Disabled"}", color = White, fontSize = 13.sp)
+                    Text("Bluetooth odometer and fuel data: ${if (auto) "Enabled" else "Disabled"}", color = White, fontSize = 13.sp)
                     Text("Fuel entries are stored in the local SQLite database per vehicle. Dashboard mileage is calculated after two full-tank entries with increasing odometer readings; partial fills are included between those full tanks.", color = Muted, fontSize = 11.sp)
                 }
             }

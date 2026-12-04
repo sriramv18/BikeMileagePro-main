@@ -74,10 +74,13 @@ internal fun VehicleScreen(
             }
         }
         item {
+            BikePhotoCard(selected.name)
+        }
+        item {
             Surface(color = Panel, shape = RoundedCornerShape(22.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("EDIT: ${selected.name.uppercase()}", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                    DarkField("Vehicle name", name, { name = it })
+                    DarkField("Make and model", name, { name = it })
                     DarkField("Manufacturing year", year, { year = it }, KeyboardType.Number)
                     DarkField("Registration number", reg, { reg = it })
                     DarkField("Variant / colour", variant, { variant = it })
@@ -147,7 +150,7 @@ private fun AddVehicleDialog(
         title = { Text("Add vehicle", color = White, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DarkField("Vehicle name", name, { name = it })
+                DarkField("Make and model", name, { name = it })
                 DarkField("Manufacturing year", year, { year = it }, KeyboardType.Number)
                 DarkField("Registration number", reg, { reg = it })
                 DarkField("Variant / colour", variant, { variant = it })

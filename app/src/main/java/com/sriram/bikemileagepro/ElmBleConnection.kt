@@ -28,7 +28,7 @@ enum class ObdState { DISCONNECTED, CONNECTING, DISCOVERING, ADAPTER_READY, ECU_
  */
 class ElmBleConnection(
     context: Context,
-    private val db: TripDatabase? = null, // Added database dependency for auto-creating vehicle
+    private val onReadings: (ObdReadings) -> Unit,
     private val onState: (ObdState, String) -> Unit
 ) {
     private val appContext = context.applicationContext
@@ -38,10 +38,11 @@ class ElmBleConnection(
     private val rx = StringBuilder()
     private val pending = ArrayDeque<String>()
     private var current: String? = null
+    private var ready = false
+    private var refreshingReadings = false
     private var ecuAnswered = false
-    private var fuelLevelSupported = false
-    private var fuelRateSupported = false
-    private var odometerSupported = false
+    private var fuelLevelPercent: Double? = null
+    private var fuelRateLitresPerHour: Double? = null
     private var odometerKm: Double? = null
     private var timeout: Runnable? = null
     private var connectedDeviceName: String = ""
@@ -85,9 +86,27 @@ class ElmBleConnection(
         report(ObdState.DISCONNECTED, "Disconnected")
     }
 
+    fun refreshReadings() {
+        main.post {
+            if (!ready || gatt == null || current != null) return@post
+            refreshingReadings = true
+            resetReadings()
+            pending.addAll(listOf("012F", "015E", "01A6"))
+            sendNext()
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun teardown() {
-        main.post { cancelTimeout(); pending.clear(); current = null; rx.setLength(0) }
+        main.post {
+            cancelTimeout()
+            pending.clear()
+            current = null
+            ready = false
+            refreshingReadings = false
+            rx.setLength(0)
+            onReadings(ObdReadings())
+        }
         val g = gatt
         gatt = null         // callbacks from the old GATT are ignored once this is null
         tx = null
@@ -125,12 +144,15 @@ class ElmBleConnection(
         pending.clear()
         pending.addAll(listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0", "0100", "012F", "015E", "01A6"))
         ecuAnswered = false
-        fuelLevelSupported = false
-        fuelRateSupported = false
-        odometerSupported = false
-        odometerKm = null
+        resetReadings()
         rx.setLength(0)
         sendNext()
+    }
+
+    private fun resetReadings() {
+        fuelLevelPercent = null
+        fuelRateLitresPerHour = null
+        odometerKm = null
     }
 
     private fun sendNext() {
@@ -141,6 +163,10 @@ class ElmBleConnection(
         rx.setLength(0)
         if (!write(cmd)) {
             current = null
+            pending.clear()
+            ready = false
+            refreshingReadings = false
+            onReadings(ObdReadings())
             onState(ObdState.ERROR, "Could not write '$cmd' to the adapter.")
             return
         }
@@ -174,25 +200,23 @@ class ElmBleConnection(
         val compact = clean.replace(" ", "").uppercase()
         when (cmd) {
             "0100" -> ecuAnswered = compact.contains("4100")
-            "012F" -> fuelLevelSupported = compact.contains("412F")
-            "015E" -> fuelRateSupported = compact.contains("415E")
-            "01A6" -> {
-                val payload = compact.substringAfter("41A6", "").take(8)
-                if (payload.length == 8) {
-                    val raw = payload.toLongOrNull(16)
-                    if (raw != null) {
-                        odometerKm = raw / 10.0
-                        odometerSupported = true
-                    }
-                }
-            }
+            "012F" -> fuelLevelPercent = obdValue(reply, "412F", 2)?.let { it * 100.0 / 255.0 }
+            "015E" -> fuelRateLitresPerHour = obdValue(reply, "415E", 4)?.let { it / 20.0 }
+            "01A6" -> odometerKm = obdValue(reply, "41A6", 8)?.let { it / 10.0 }
         }
         sendNext()
     }
 
     private fun finishInit() {
         current = null
-        if (!ecuAnswered) {
+        ready = true
+        val readings = ObdReadings(odometerKm, fuelLevelPercent, fuelRateLitresPerHour)
+        onReadings(readings)
+        if (refreshingReadings) {
+            refreshingReadings = false
+            return
+        }
+        if (!ecuAnswered && readings == ObdReadings()) {
             onState(
                 ObdState.ADAPTER_READY,
                 "Bluetooth adapter connected, but the bike ECU did not answer OBD-II request 0100. " +
@@ -203,14 +227,14 @@ class ElmBleConnection(
 
         val findings = buildList {
             add("ECU responded")
-            add(if (odometerSupported) "Odometer: ${String.format("%.1f", odometerKm)} km" else "Odometer PID 01A6: unsupported/no response")
-            add(if (fuelLevelSupported) "Fuel level PID 012F: supported" else "Fuel level PID 012F: unsupported/no response")
-            add(if (fuelRateSupported) "Fuel rate PID 015E: supported" else "Fuel rate PID 015E: unsupported/no response")
+            add(readings.odometerKm?.let { "Odometer: ${fmt(it)} km" } ?: "Odometer PID 01A6: unsupported/no response")
+            add(readings.fuelLevelPercent?.let { "Fuel level: ${fmt(it)}%" } ?: "Fuel level PID 012F: unsupported/no response")
+            add(readings.fuelRateLitresPerHour?.let { "Fuel rate: ${fmt(it, 2)} L/h" } ?: "Fuel rate PID 015E: unsupported/no response")
         }
-        val anyLiveData = odometerSupported || fuelLevelSupported || fuelRateSupported
+        val anyLiveData = readings != ObdReadings()
         onState(
             ObdState.ECU_READY,
-            if (anyLiveData) "${connectedDeviceName}: ${findings.joinToString(" • ")}. Unsupported values will not be fabricated."
+            if (anyLiveData) "${connectedDeviceName}: ${findings.joinToString(" • ")}."
             else "${connectedDeviceName}: ECU responded, but no supported odometer/fuel PIDs were returned. Manual entry remains available."
         )
     }
@@ -265,7 +289,7 @@ class ElmBleConnection(
             g.setCharacteristicNotification(notify, true)
             val descriptor = notify.getDescriptor(cccd)
             if (descriptor == null) {
-                main.post { startInit() }
+                main.post { if (g === gatt) startInit() }
                 return
             }
             val enable = if (notify.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
@@ -284,19 +308,19 @@ class ElmBleConnection(
                 report(ObdState.ERROR, "Could not enable adapter notifications (status $status).")
                 return
             }
-            main.post { startInit() }
+            main.post { if (g === gatt) startInit() }
         }
 
         @Deprecated("Deprecated in Android 13")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             @Suppress("DEPRECATION") val v = c.value ?: return
             val text = String(v, Charsets.US_ASCII)
-            main.post { onData(text) }
+            main.post { if (g === gatt) onData(text) }
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
             val text = String(value, Charsets.US_ASCII)
-            main.post { onData(text) }
+            main.post { if (g === gatt) onData(text) }
         }
     }
 }

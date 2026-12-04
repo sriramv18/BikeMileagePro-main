@@ -68,10 +68,26 @@ object MileageCalc {
         return out
     }
 
-    fun overall(intervals: List<FuelInterval>): Double {
+    fun litresFromReceipt(amount: Double?, pricePerLitre: Double?): Double? {
+        if (amount == null || pricePerLitre == null || amount <= 0.0 || pricePerLitre <= 0.0) return null
+        return (amount / pricePerLitre).takeIf { amount.isFinite() && pricePerLitre.isFinite() && it.isFinite() && it > 0.0 }
+    }
+
+    private fun measuredTrips(trips: List<TripRecord>): List<TripRecord> = trips.filter {
+        val litres = it.fuelUsedLitres
+        litres != null && litres.isFinite() && litres > 0.0 && it.distanceKm.isFinite() && it.distanceKm > 0.0
+    }
+
+    private fun measuredMileage(trips: List<TripRecord>): Double? {
+        val measured = measuredTrips(trips)
+        val litres = measured.sumOf { it.fuelUsedLitres ?: 0.0 }
+        return (measured.sumOf { it.distanceKm } / litres).takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    fun overall(intervals: List<FuelInterval>, trips: List<TripRecord> = emptyList()): Double {
         val km = intervals.sumOf { it.km }
         val litres = intervals.sumOf { it.litres }
-        return if (litres > 0.0) km / litres else 0.0
+        return if (litres > 0.0) km / litres else measuredMileage(trips) ?: 0.0
     }
 
     fun mileageByFuelId(intervals: List<FuelInterval>): Map<Long, Double> =
@@ -84,7 +100,7 @@ object MileageCalc {
      */
     fun tripMileage(trip: TripRecord, intervals: List<FuelInterval>, overall: Double): TripMileage? {
         val used = trip.fuelUsedLitres
-        if (used != null && used > 0.0 && trip.distanceKm > 0.0) {
+        if (used != null && used.isFinite() && used > 0.0 && trip.distanceKm.isFinite() && trip.distanceKm > 0.0) {
             return TripMileage(trip.distanceKm / used, "Actual")
         }
         val interval = intervals.lastOrNull { it.startDate <= trip.date && trip.date <= it.endDate }
@@ -113,10 +129,16 @@ object MileageCalc {
         else -> key
     }
 
-    fun mileageBuckets(intervals: List<FuelInterval>, period: Period): List<ChartBucket> =
-        intervals.groupBy { key(it.endDate, period) }.toSortedMap().map { (k, v) ->
-            ChartBucket(label(k, period), v.sumOf { it.km } / v.sumOf { it.litres })
+    fun mileageBuckets(
+        intervals: List<FuelInterval>, period: Period, trips: List<TripRecord> = emptyList()
+    ): List<ChartBucket> {
+        val byPeriod = intervals.groupBy { key(it.endDate, period) }.mapValues { (_, group) -> overall(group) }
+        val tripFallback = measuredTrips(trips).groupBy { key(it.date, period) }
+            .mapValues { (_, group) -> overall(emptyList(), group) }
+        return (tripFallback + byPeriod).toSortedMap().map { (date, mileage) ->
+            ChartBucket(label(date, period), mileage)
         }
+    }
 
     fun distanceBuckets(trips: List<TripRecord>, period: Period): List<ChartBucket> =
         trips.groupBy { key(it.date, period) }.toSortedMap().map { (k, v) ->
@@ -155,7 +177,7 @@ object MileageCalc {
         return DailyActivitySummary(
             date = date,
             distanceKm = dayTrips.sumOf { it.distanceKm },
-            mileageKmPerL = if (litres > 0.0) km / litres else null,
+            mileageKmPerL = if (litres > 0.0) km / litres else measuredMileage(dayTrips),
             fuelSpend = fuels.filter { it.date.take(10) == date }.sumOf { it.amount },
             tripsStarted = dayTrips.size,
             tripsEnded = ended

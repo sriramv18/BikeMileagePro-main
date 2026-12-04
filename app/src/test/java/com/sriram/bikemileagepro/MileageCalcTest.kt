@@ -107,6 +107,32 @@ class MileageCalcTest {
         assertEquals(4.0, list.single().litres, 1e-9)
     }
 
+    @Test fun receiptUsesTotalPaidAndUnitPrice() {
+        assertEquals(4.0, MileageCalc.litresFromReceipt(420.0, 105.0)!!, 1e-9)
+        assertNull(MileageCalc.litresFromReceipt(420.0, 0.0))
+        assertNull(MileageCalc.litresFromReceipt(Double.NaN, 105.0))
+    }
+
+    @Test fun measuredTripsSupplyMileageWithNoMatchingFullTankReading() {
+        val date = "2026-11-05"
+        val trips = listOf(trip("$date 08:00", 80.0, 2.0), trip("$date 09:00", 25.0, 1.0), trip("$date 10:00", 10.0))
+        assertEquals(35.0, MileageCalc.overall(emptyList(), trips), 1e-9)
+        assertEquals(35.0, MileageCalc.dailySummary(date, trips, emptyList(), emptyList()).mileageKmPerL!!, 1e-9)
+        assertEquals(35.0, MileageCalc.mileageBuckets(emptyList(), Period.DAY, trips).single().value, 1e-9)
+
+        val interval = FuelInterval(2, "2026-11-01", date, 150.0, 4.0)
+        assertEquals(37.5, MileageCalc.overall(listOf(interval), trips), 1e-9)
+        assertEquals(37.5, MileageCalc.mileageBuckets(listOf(interval), Period.DAY, trips).single().value, 1e-9)
+    }
+
+    @Test fun obdPayloadDecoderHandlesSpacedAndCompactReplies() {
+        assertEquals(128L, obdValue("01 2F\r41 2F 80\r>", "412F", 2))
+        assertEquals(100L, obdValue("415E0064\r>", "415E", 4))
+        assertEquals(123456L, obdValue("41A60001E240\r>", "41A6", 8))
+        assertNull(obdValue("NO DATA\r>", "412F", 2))
+        assertNull(obdValue("41 A6 00 01\r41 2F 80\r>", "41A6", 8))
+    }
+
     @Test fun routeCodecRoundTripAndDownsample() {
         val pts = (0 until 1000).map { 13.0 + it * 0.0001 to 80.0 + it * 0.0001 }
         val decoded = RouteCodec.decode(RouteCodec.encode(pts, 400))

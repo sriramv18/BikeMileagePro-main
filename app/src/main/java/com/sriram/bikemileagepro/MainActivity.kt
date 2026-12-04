@@ -40,7 +40,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -95,7 +94,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         db = TripDatabase(this)
         store = ActiveTripStore(this)
-        elm = ElmBleConnection(this) { state, message ->
+        elm = ElmBleConnection(this, onReadings = { ui.obdReadings = it }) { state, message ->
             ui.obdState = state
             ui.obdMessage = message
             if (state == ObdState.DISCONNECTED || state == ObdState.ERROR) ui.connectedName = ""
@@ -234,6 +233,7 @@ class MainActivity : ComponentActivity() {
 
         override fun scanBle() = startScan()
         override fun connectBle(device: ScannedDevice) = connectDevice(device)
+        override fun refreshObdReadings() = elm.refreshReadings()
         override fun disconnectBle() { elm.disconnect(); ui.connectedName = "" }
 
         override fun requestPermissions() = requestNeededPermissions()
@@ -336,6 +336,8 @@ class MainActivity : ComponentActivity() {
         if (!bleAllowed()) return
         stopScan()
         ui.connectedName = d.name
+        ui.obdVehicleId = actions.savedVehicleId()
+        ui.obdReadings = ObdReadings()
         elm.connect(d.device)
     }
 
@@ -409,7 +411,7 @@ private fun MileageApp(env: Env) {
     val trips = remember(version, vehicle.id) { db.trips(vehicle.id) }
     val fuels = remember(version, vehicle.id) { db.fuels(vehicle.id) }
     val intervals = remember(fuels) { MileageCalc.intervals(fuels) }
-    val overall = remember(intervals) { MileageCalc.overall(intervals) }
+    val overall = remember(intervals, trips) { MileageCalc.overall(intervals, trips) }
     val tripMileage = remember(trips, intervals, overall) {
         trips.associate { it.id to MileageCalc.tripMileage(it, intervals, overall) }
     }
@@ -419,7 +421,7 @@ private fun MileageApp(env: Env) {
     Scaffold(
         containerColor = Ink,
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF0D1C2A), contentColor = Teal) {
+            NavigationBar(containerColor = Panel, contentColor = Teal) {
                 val items = listOf(
                     Screen.HOME to Icons.Default.Dashboard,
                     Screen.VEHICLE to Icons.Default.DirectionsBike,
@@ -435,7 +437,7 @@ private fun MileageApp(env: Env) {
                         label = { Text(screen.label, fontSize = 11.sp) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Teal, selectedTextColor = Teal,
-                            indicatorColor = Color(0xFF183D48),
+                            indicatorColor = Color(0xFF203751),
                             unselectedIconColor = Muted, unselectedTextColor = Muted
                         )
                     )
@@ -444,12 +446,17 @@ private fun MileageApp(env: Env) {
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            TopHeader(selected.label, vehicles, vehicle) { vehicleId = it.id }
+            TopHeader(
+                selected.label, vehicles, vehicle,
+                onPick = { vehicleId = it.id },
+                onSettings = { selected = Screen.SETTINGS }
+            )
             if (!ui.hasLocationPermission || !ui.locationEnabled) LocationBanner(env)
             when (selected) {
                 Screen.HOME -> DashboardScreen(
                     appEnv, vehicle, overall, totalKm, spend, fuels, trips, intervals, tripMileage,
-                    onOpenTrips = { selected = Screen.TRIPS }, onOpenFuel = { selected = Screen.FUEL }
+                    onOpenTrips = { selected = Screen.TRIPS }, onOpenFuel = { selected = Screen.FUEL },
+                    onOpenVehicle = { selected = Screen.VEHICLE }
                 )
                 Screen.VEHICLE -> VehicleScreen(appEnv, vehicles, vehicle, onSelect = { vehicleId = it })
                 Screen.TRIPS -> TripsScreen(appEnv, vehicle, trips, tripMileage, onOpenVehicle = { selected = Screen.VEHICLE })
@@ -464,18 +471,27 @@ private fun MileageApp(env: Env) {
 }
 
 @Composable
-private fun TopHeader(title: String, vehicles: List<Vehicle>, current: Vehicle, onPick: (Vehicle) -> Unit) {
+private fun TopHeader(
+    title: String, vehicles: List<Vehicle>, current: Vehicle,
+    onPick: (Vehicle) -> Unit, onSettings: () -> Unit
+) {
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF10283A), Color(0xFF0D1C2A))))
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().background(Ink).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text("BIKE MILEAGE PRO", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Text(title, color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Row {
+                Text("Bike Mileage ", color = White, fontSize = 19.sp, fontFamily = DashboardFont, fontWeight = FontWeight.Bold)
+                Text("Pro", color = Teal, fontSize = 19.sp, fontFamily = DashboardFont, fontWeight = FontWeight.Bold)
+            }
+            Text(if (title == "Home") "MIDNIGHT EDITION" else title, color = Muted, fontSize = 11.sp)
         }
-        Box {
+        if (title == "Home") {
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Default.SettingsIcon, contentDescription = "Settings", tint = Muted)
+            }
+        } else Box {
             Row(
                 Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF1A3C4A))
                     .clickable { open = true }.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
