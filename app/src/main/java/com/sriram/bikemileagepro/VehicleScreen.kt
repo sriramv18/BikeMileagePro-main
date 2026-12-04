@@ -3,15 +3,12 @@ package com.sriram.bikemileagepro
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.DirectionsBike
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,12 +20,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VehicleScreen(
-    env: Env, vehicles: List<Vehicle>, selected: Vehicle, onSelect: (Long) -> Unit
+    env: Env, vehicles: List<Vehicle>, selected: Vehicle, details: VehicleDetails, overall: Double,
+    fuels: List<FuelRecord>, onSelect: (Long) -> Unit
 ) {
     var showAdd by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showEdit by remember(selected.id) { mutableStateOf(false) }
 
     // Edit form is keyed on the selected vehicle so switching vehicle reloads the fields.
     var name by remember(selected.id) { mutableStateOf(selected.name) }
@@ -36,61 +36,71 @@ internal fun VehicleScreen(
     var reg by remember(selected.id) { mutableStateOf(selected.reg) }
     var variant by remember(selected.id) { mutableStateOf(selected.variant) }
     var odo by remember(selected.id) { mutableStateOf(selected.odometer) }
+    var tank by remember(selected.id) { mutableStateOf(details.tankLitres?.toString().orEmpty()) }
+    var nextService by remember(selected.id) { mutableStateOf(details.nextServiceKm?.toString().orEmpty()) }
     var savedNote by remember(selected.id) { mutableStateOf<String?>(null) }
+    var error by remember(selected.id) { mutableStateOf<String?>(null) }
+    val odometer = listOfNotNull(fuels.lastOrNull()?.odometerKm, positiveNumber(selected.odometer)).maxOrNull()
+    val serviceIn = if (odometer != null) details.nextServiceKm?.minus(odometer) else null
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    SectionTitle("Your vehicles", "Each vehicle keeps its own trips and fuel records.")
-                }
-                Button(
-                    onClick = { showAdd = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Ink)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Text("ADD", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        items(vehicles, key = { it.id }) { v ->
-            val active = v.id == selected.id
-            Surface(
-                color = Panel, shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(if (active) 2.dp else 1.dp, if (active) Teal else Color(0xFF20384B))
-            ) {
-                Row(Modifier.fillMaxWidth().clickable { onSelect(v.id) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.DirectionsBike, tint = Teal, modifier = Modifier.size(36.dp), contentDescription = null)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(v.name, color = White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(
-                            listOf(v.year, v.variant, v.reg).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "No details yet" },
-                            color = Muted, fontSize = 12.sp
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                vehicles.forEach { vehicle ->
+                    FilterChip(
+                        selected = vehicle.id == selected.id, onClick = { onSelect(vehicle.id) },
+                        label = { Text(vehicle.name, maxLines = 2) }, shape = RoundedCornerShape(50),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Teal, selectedLabelColor = AccentInk, containerColor = Panel
                         )
-                    }
-                    if (active) StatusChip("ACTIVE", Teal) else Text("SELECT", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    )
                 }
+                SuggestionChip(onClick = { showAdd = true }, label = { Text("+ Add") }, shape = RoundedCornerShape(50))
             }
         }
         item {
-            BikePhotoCard(selected.name)
+            ScreenCard {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp).heightIn(min = 120.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (selected.reg.isNotBlank()) CardLabel(selected.reg)
+                        Text(selected.name, color = White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+                        val details = listOf(selected.variant, selected.year).filter { it.isNotBlank() }
+                        if (details.isNotEmpty()) CardLabel(details.joinToString(" · "))
+                        TextButton(onClick = { showEdit = !showEdit }) { Text(if (showEdit) "Close editor" else "Edit details") }
+                    }
+                    Icon(Icons.Default.DirectionsBike, contentDescription = null, tint = Teal, modifier = Modifier.size(56.dp))
+                }
+            }
         }
-        item {
-            Surface(color = Panel, shape = RoundedCornerShape(22.dp)) {
+        if (showEdit) item {
+            ScreenCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("EDIT: ${selected.name.uppercase()}", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     DarkField("Make and model", name, { name = it })
                     DarkField("Manufacturing year", year, { year = it }, KeyboardType.Number)
                     DarkField("Registration number", reg, { reg = it })
                     DarkField("Variant / colour", variant, { variant = it })
                     DarkField("Current odometer (km)", odo, { odo = it }, KeyboardType.Decimal)
+                    DarkField("Tank capacity (L, optional)", tank, { tank = it }, KeyboardType.Decimal)
+                    DarkField("Next service odometer (km, optional)", nextService, { nextService = it }, KeyboardType.Decimal)
                     savedNote?.let { Text(it, color = Green, fontSize = 12.sp) }
+                    error?.let { Text(it, color = Red, fontSize = 12.sp) }
                     Button(
                         onClick = {
-                            env.db.updateVehicle(Vehicle(selected.id, name, year, reg, variant, odo))
-                            savedNote = "Vehicle details saved."
-                            env.bump()
+                            val tankSize = positiveNumber(tank)?.takeIf { it > 0 }
+                            val serviceKm = positiveNumber(nextService)
+                            if ((tank.isNotBlank() && tankSize == null) || (nextService.isNotBlank() && serviceKm == null)) {
+                                error = "Enter a valid tank capacity or service odometer."
+                                savedNote = null
+                            } else {
+                                env.db.updateVehicle(Vehicle(selected.id, name, year, reg, variant, odo))
+                                saveVehicleDetails(env.context, selected.id, VehicleDetails(tankSize, serviceKm))
+                                savedNote = "Vehicle details saved."
+                                error = null
+                                env.bump()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Ink)
@@ -103,7 +113,23 @@ internal fun VehicleScreen(
                 }
             }
         }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ScreenMetric("Odometer", odometer?.let { fmt(it, 0) } ?: "—", Modifier.weight(1f), "km")
+                ScreenMetric("Tank", details.tankLitres?.let { fmt(it) } ?: "—", Modifier.weight(1f), "L")
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ScreenMetric("Avg mileage", if (overall > 0) fmt(overall) else "—", Modifier.weight(1f), "km/L")
+                ScreenMetric(
+                    "Service in", serviceIn?.let { if (it > 0) fmt(it, 0) else "Due" } ?: "—",
+                    Modifier.weight(1f), if (serviceIn != null && serviceIn > 0) "km" else ""
+                )
+            }
+        }
         item { BluetoothCard(env) }
+        item { BikePhotoCard(selected.name) }
     }
 
     if (showAdd) AddVehicleDialog(
@@ -126,6 +152,7 @@ internal fun VehicleScreen(
                 confirmDelete = false
                 val others = vehicles.filter { it.id != selected.id }
                 if (env.db.deleteVehicle(selected.id)) {
+                    saveVehicleDetails(env.context, selected.id, VehicleDetails(null, null))
                     others.firstOrNull()?.let { onSelect(it.id) }
                     env.bump()
                 }
@@ -134,6 +161,9 @@ internal fun VehicleScreen(
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("CANCEL", color = Teal) } }
     )
 }
+
+private fun positiveNumber(value: String): Double? =
+    value.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
 
 @Composable
 private fun AddVehicleDialog(
@@ -149,7 +179,7 @@ private fun AddVehicleDialog(
         containerColor = Panel,
         title = { Text("Add vehicle", color = White, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DarkField("Make and model", name, { name = it })
                 DarkField("Manufacturing year", year, { year = it }, KeyboardType.Number)
                 DarkField("Registration number", reg, { reg = it })
@@ -212,43 +242,36 @@ private fun BluetoothCard(env: Env) {
     val connected = ui.obdState == ObdState.ECU_READY || ui.obdState == ObdState.ADAPTER_READY
     val busy = ui.obdState == ObdState.CONNECTING || ui.obdState == ObdState.DISCOVERING
 
-    Surface(color = Panel, shape = RoundedCornerShape(22.dp)) {
-        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Bluetooth, tint = Teal, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Bike Bluetooth Connection", color = White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                obdChip(ui.obdState)
-            }
-            Text(
-                when {
-                    bluetoothAdapter?.isEnabled != true -> "Turn on Bluetooth in your phone settings."
-                    activeDevice == null && !connected -> "Connect to your bike in phone Bluetooth settings first."
-                    else -> (if (ui.connectedName.isNotBlank()) "${ui.connectedName} — " else "") + ui.obdMessage
-                },
-                color = if (activeDevice != null || connected) Green else Orange,
-                fontSize = 12.sp
-            )
-            if (connected || busy) {
-                OutlinedButton(onClick = { env.actions.disconnectBle() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("DISCONNECT", color = Orange)
+    var showDevices by remember { mutableStateOf(false) }
+    ScreenCard {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    CardLabel("OBD adapter")
+                    Text(
+                        ui.connectedName.ifBlank { if (busy) "Connecting…" else "Not connected" },
+                        color = White, fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (connected || busy) {
+                    OutlinedButton(onClick = { env.actions.disconnectBle() }, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Text("Disconnect", color = Red, fontSize = 11.sp)
+                    }
+                } else {
+                    Button(onClick = { showDevices = true; env.actions.scanBle() }, enabled = !ui.scanning) {
+                        Text(if (ui.scanning) "Scanning…" else "Connect")
+                    }
                 }
             }
-            Text(
-                "Automatically detects your active phone Bluetooth connection to read fuel consumption and enable trip tracking.",
-                color = Muted, fontSize = 11.sp
-            )
+            if (connected || busy || ui.obdState == ObdState.ERROR) CardLabel(ui.obdMessage)
+            if (showDevices && !connected) {
+                CardLabel(ui.scanMessage)
+                ui.scanResults.forEach { device ->
+                    TextButton(onClick = { env.actions.connectBle(device) }, enabled = !busy) {
+                        Text(device.name)
+                    }
+                }
+            }
         }
-    }
-}
-
-@Composable
-internal fun obdChip(state: ObdState) {
-    when (state) {
-        ObdState.ECU_READY -> StatusChip("ECU CONNECTED", Green)
-        ObdState.ADAPTER_READY -> StatusChip("ADAPTER ONLY", Orange)
-        ObdState.CONNECTING, ObdState.DISCOVERING -> StatusChip("CONNECTING", Teal)
-        ObdState.ERROR -> StatusChip("ERROR", Red)
-        ObdState.DISCONNECTED -> StatusChip("NOT CONNECTED", Muted)
     }
 }

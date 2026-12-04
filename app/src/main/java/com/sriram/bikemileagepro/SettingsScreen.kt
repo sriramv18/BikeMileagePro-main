@@ -1,19 +1,22 @@
 package com.sriram.bikemileagepro
 
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun SettingsScreen(env: Env) {
+internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Unit) {
     val prefs = remember { env.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
     var mapKey by remember { mutableStateOf(prefs.getString("google_maps_api_key", "") ?: "") }
     var showKey by remember { mutableStateOf(false) }
@@ -30,11 +33,39 @@ internal fun SettingsScreen(env: Env) {
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = ScreenPadding,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            SectionTitle("Settings", "Configure maps, dashboard charts and fuel preferences.")
+            CardLabel("Vehicle & device")
+            Spacer(Modifier.height(6.dp))
+            ScreenCard {
+                Column {
+                    SettingsRow("Vehicles", vehicleCount.toString(), onOpenVehicle)
+                    HorizontalDivider(color = CardBorder)
+                    SettingsRow("OBD adapter", env.ui.connectedName.ifBlank { "Not connected" }, onOpenVehicle)
+                }
+            }
+        }
+        item {
+            CardLabel("Preferences")
+            Spacer(Modifier.height(6.dp))
+            ScreenCard {
+                Column {
+                    SettingsRow("Distance", "km")
+                    HorizontalDivider(color = CardBorder)
+                    SettingsRow("Fuel", "Litres")
+                    HorizontalDivider(color = CardBorder)
+                    SettingsRow("Currency", "₹ INR")
+                }
+            }
+        }
+        item {
+            CardLabel("Permissions")
+            Spacer(Modifier.height(6.dp))
+            ScreenCard {
+                SettingsRow("Location", if (env.ui.hasLocationPermission) "Allowed" else "Off", env.actions::openAppSettings)
+            }
         }
         item {
             Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
@@ -94,15 +125,29 @@ internal fun SettingsScreen(env: Env) {
             }
         }
         item {
-            Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("FUEL & DATA", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    val auto = prefs.getBoolean("fuel_auto_read", false)
-                    Text("Bluetooth odometer and fuel data: ${if (auto) "Enabled" else "Disabled"}", color = White, fontSize = 13.sp)
-                    Text("Fuel entries are stored in the local SQLite database per vehicle. Dashboard mileage is calculated after two full-tank entries with increasing odometer readings; partial fills are included between those full tanks.", color = Muted, fontSize = 11.sp)
-                }
-            }
+            CardLabel("About")
+            Spacer(Modifier.height(6.dp))
+            val context = env.context
+            @Suppress("DEPRECATION")
+            val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+            ScreenCard { SettingsRow("Version", version) }
         }
+    }
+}
+
+@Composable
+private fun SettingsRow(title: String, value: String, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, Modifier.weight(1f), color = White, fontSize = 14.sp)
+        Text(
+            value + if (onClick != null) " ›" else "",
+            Modifier.weight(0.72f, fill = false), color = Muted, fontSize = 12.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

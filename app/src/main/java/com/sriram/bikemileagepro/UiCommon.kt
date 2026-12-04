@@ -20,9 +20,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,16 +33,21 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 
-internal val Ink = Color(0xFF121927)
-internal val Panel = Color(0xFF182335)
+internal val Ink = Color(0xFF0B1A2A)
+internal val Panel = Color(0xFF13283D)
 internal val Panel2 = Color(0xFF1C2B40)
-internal val Teal = Color(0xFF2CB9F0)
-internal val Muted = Color(0xFF9AA9BF)
-internal val White = Color(0xFFF7F9FF)
+internal val Teal = Color(0xFF22D3EE)
+internal val Muted = Color(0xFF93A8BD)
+internal val White = Color(0xFFEAF2FB)
 internal val Orange = Color(0xFFFFB86B)
-internal val Green = Color(0xFF64D6A2)
-internal val Red = Color(0xFFFF8E8E)
-internal val DashboardFont = FontFamily(Font(R.font.ubuntu_bold, FontWeight.Bold))
+internal val Green = Color(0xFF3DDC84)
+internal val Red = Color(0xFFFF6B6B)
+@OptIn(ExperimentalTextApi::class)
+internal val AppFont = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(R.font.inter, weight = weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+    }
+)
 
 internal data class ScannedDevice(
     val name: String, val address: String, val rssi: Int,
@@ -106,33 +113,6 @@ internal fun formatDuration(ms: Long): String {
 }
 
 @Composable
-internal fun MetricPill(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF102838)).padding(12.dp)) {
-        Text(label, color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-        Text(value, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-internal fun StatCard(title: String, value: String, detail: String, modifier: Modifier, accent: Color) {
-    Surface(modifier, color = Panel, shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF20384B))) {
-        Column(Modifier.padding(15.dp)) {
-            Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
-            Text(value, color = accent, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-            Text(detail, color = Muted, fontSize = 10.sp)
-        }
-    }
-}
-
-@Composable
-internal fun SectionTitle(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(title, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = Muted, fontSize = 12.sp)
-    }
-}
-
-@Composable
 internal fun EmptyState(title: String, subtitle: String) {
     Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -169,40 +149,10 @@ internal fun DarkField(label: String, value: String, onValue: (String) -> Unit, 
     }
 }
 
-/** Simple bar chart built from layout primitives (no custom text drawing). */
-@Composable
-internal fun BarChart(buckets: List<ChartBucket>, decimals: Int) {
-    if (buckets.isEmpty()) return
-    val maxValue = max(buckets.maxOf { it.value }, 1e-9)
-    Row(
-        Modifier.fillMaxWidth().height(170.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.Bottom
-    ) {
-        buckets.forEach { b ->
-            val frac = (b.value / maxValue).toFloat().coerceIn(0f, 1f)
-            Column(
-                Modifier.weight(1f).fillMaxHeight(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Bottom
-            ) {
-                Text(fmt(b.value, decimals), color = Muted, fontSize = 8.sp, maxLines = 1)
-                Spacer(Modifier.height(2.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(max(3f, 110f * frac).dp)
-                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(Teal)
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(b.label, color = Muted, fontSize = 8.sp, maxLines = 1)
-            }
-        }
-    }
-}
-
 /** Offline route preview drawn on a Canvas. No map key or network needed. */
 @Composable
-internal fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier) {
-    Canvas(modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF0D1C2A))) {
+internal fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 190.dp) {
+    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)).background(Color(0xFF0D1C2A))) {
         if (points.isEmpty()) return@Canvas
         val minLat = points.minOf { it.first }; val maxLat = points.maxOf { it.first }
         val minLon = points.minOf { it.second }; val maxLon = points.maxOf { it.second }

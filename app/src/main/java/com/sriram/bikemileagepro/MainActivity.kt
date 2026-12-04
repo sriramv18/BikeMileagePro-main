@@ -20,20 +20,22 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.DirectionsBike
-import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -380,15 +384,33 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MileageTheme(content: @Composable () -> Unit) {
     val colors = darkColorScheme(
-        primary = Teal, onPrimary = Ink, secondary = Orange, background = Ink,
+        primary = Teal, onPrimary = AccentInk, secondary = Orange, background = Ink,
         surface = Panel, onSurface = White, onBackground = White,
         surfaceVariant = Panel2, onSurfaceVariant = Muted
     )
-    MaterialTheme(colorScheme = colors, content = content)
+    val default = Typography()
+    val typography = default.copy(
+        displayLarge = default.displayLarge.copy(fontFamily = AppFont),
+        displayMedium = default.displayMedium.copy(fontFamily = AppFont),
+        displaySmall = default.displaySmall.copy(fontFamily = AppFont),
+        headlineLarge = default.headlineLarge.copy(fontFamily = AppFont),
+        headlineMedium = default.headlineMedium.copy(fontFamily = AppFont),
+        headlineSmall = default.headlineSmall.copy(fontFamily = AppFont),
+        titleLarge = default.titleLarge.copy(fontFamily = AppFont),
+        titleMedium = default.titleMedium.copy(fontFamily = AppFont),
+        titleSmall = default.titleSmall.copy(fontFamily = AppFont),
+        bodyLarge = default.bodyLarge.copy(fontFamily = AppFont),
+        bodyMedium = default.bodyMedium.copy(fontFamily = AppFont),
+        bodySmall = default.bodySmall.copy(fontFamily = AppFont),
+        labelLarge = default.labelLarge.copy(fontFamily = AppFont),
+        labelMedium = default.labelMedium.copy(fontFamily = AppFont),
+        labelSmall = default.labelSmall.copy(fontFamily = AppFont)
+    )
+    MaterialTheme(colorScheme = colors, typography = typography, content = content)
 }
 
 private enum class Screen(val label: String) {
-    HOME("Home"), VEHICLE("Vehicle"), TRIPS("Trips"), FUEL("Fuel"), SETTINGS("Settings")
+    HOME("Dashboard"), VEHICLE("Vehicle"), TRIPS("Trip"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel")
 }
 
 @Composable
@@ -396,6 +418,8 @@ private fun MileageApp(env: Env) {
     val ui = env.ui
     val db = env.db
     var selected by remember { mutableStateOf(Screen.HOME) }
+    var settingsReturn by remember { mutableStateOf(Screen.HOME) }
+    var savedFuelVehicle by remember { mutableStateOf<Long?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var vehicleId by remember { mutableLongStateOf(env.actions.savedVehicleId()) }
     val version = ui.dataVersion + refresh
@@ -408,60 +432,70 @@ private fun MileageApp(env: Env) {
         env.actions.saveSelectedVehicle(vehicle.id)
     }
 
+    val details = remember(version, vehicle.id) { vehicleDetails(env.context, vehicle.id) }
     val trips = remember(version, vehicle.id) { db.trips(vehicle.id) }
     val fuels = remember(version, vehicle.id) { db.fuels(vehicle.id) }
     val intervals = remember(fuels) { MileageCalc.intervals(fuels) }
     val overall = remember(intervals, trips) { MileageCalc.overall(intervals, trips) }
+    val level = ui.obdReadings.fuelLevelPercent.takeIf { ui.obdVehicleId == vehicle.id }
+    val estimatedRange = details.tankLitres?.let { capacity ->
+        level?.takeIf { it in 0.0..100.0 && overall > 0 }?.let { capacity * (it / 100) * overall }
+    }?.takeIf { it.isFinite() }
     val tripMileage = remember(trips, intervals, overall) {
         trips.associate { it.id to MileageCalc.tripMileage(it, intervals, overall) }
     }
-    val totalKm = remember(version, vehicle.id) { db.totalTripDistance(vehicle.id) }
-    val spend = remember(version, vehicle.id) { db.totalFuelSpend(vehicle.id) }
+    val closeScreen = {
+        selected = when (selected) {
+            Screen.ADD_FUEL -> Screen.FUEL
+            Screen.SETTINGS -> settingsReturn
+            else -> Screen.HOME
+        }
+    }
+    BackHandler(enabled = selected != Screen.HOME, onBack = closeScreen)
 
     Scaffold(
         containerColor = Ink,
+        contentWindowInsets = if (selected == Screen.ADD_FUEL) WindowInsets.safeDrawing
+        else WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         bottomBar = {
-            NavigationBar(containerColor = Panel, contentColor = Teal) {
-                val items = listOf(
-                    Screen.HOME to Icons.Default.Dashboard,
-                    Screen.VEHICLE to Icons.Default.DirectionsBike,
-                    Screen.TRIPS to Icons.Default.Route,
-                    Screen.FUEL to Icons.Default.LocalGasStation,
-                    Screen.SETTINGS to Icons.Default.SettingsIcon
-                )
-                items.forEach { (screen, icon) ->
-                    NavigationBarItem(
-                        selected = selected == screen,
-                        onClick = { selected = screen; refresh++ },
-                        icon = { Icon(icon, contentDescription = screen.label) },
-                        label = { Text(screen.label, fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Teal, selectedTextColor = Teal,
-                            indicatorColor = Color(0xFF203751),
-                            unselectedIconColor = Muted, unselectedTextColor = Muted
-                        )
-                    )
+            if (selected != Screen.ADD_FUEL) {
+                ScreenNavigation(selected) {
+                    selected = it
+                    refresh++
                 }
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            TopHeader(
-                selected.label, vehicles, vehicle,
-                onPick = { vehicleId = it.id },
-                onSettings = { selected = Screen.SETTINGS }
-            )
-            if (!ui.hasLocationPermission || !ui.locationEnabled) LocationBanner(env)
-            when (selected) {
-                Screen.HOME -> DashboardScreen(
-                    appEnv, vehicle, overall, totalKm, spend, fuels, trips, intervals, tripMileage,
-                    onOpenTrips = { selected = Screen.TRIPS }, onOpenFuel = { selected = Screen.FUEL },
-                    onOpenVehicle = { selected = Screen.VEHICLE }
+        Box(
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+                TopHeader(
+                    screen = selected, vehicles = vehicles, current = vehicle,
+                    onPick = { vehicleId = it.id },
+                    onBack = closeScreen,
+                    onSettings = { settingsReturn = selected; selected = Screen.SETTINGS },
+                    onAddFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }
                 )
-                Screen.VEHICLE -> VehicleScreen(appEnv, vehicles, vehicle, onSelect = { vehicleId = it })
-                Screen.TRIPS -> TripsScreen(appEnv, vehicle, trips, tripMileage, onOpenVehicle = { selected = Screen.VEHICLE })
-                Screen.FUEL -> FuelScreen(appEnv, vehicle, fuels, intervals)
-                Screen.SETTINGS -> SettingsScreen(appEnv)
+                if ((selected == Screen.HOME || selected == Screen.TRIPS) &&
+                    (!ui.hasLocationPermission || !ui.locationEnabled)) LocationBanner(env)
+                when (selected) {
+                    Screen.HOME -> DashboardScreen(
+                        env.context, overall, estimatedRange, fuels, trips, intervals, tripMileage,
+                        onOpenTrips = { selected = Screen.TRIPS }
+                    )
+                    Screen.VEHICLE -> VehicleScreen(
+                        appEnv, vehicles, vehicle, details, overall, fuels, onSelect = { vehicleId = it }
+                    )
+                    Screen.TRIPS -> TripsScreen(appEnv, vehicle, trips, tripMileage, overall, onOpenVehicle = { selected = Screen.VEHICLE })
+                    Screen.FUEL -> FuelScreen(appEnv, fuels, intervals, overall, saved = savedFuelVehicle == vehicle.id)
+                    Screen.ADD_FUEL -> AddFuelScreen(appEnv, vehicle, fuels, overall) {
+                        savedFuelVehicle = vehicle.id
+                        selected = Screen.FUEL
+                    }
+                    Screen.SETTINGS -> SettingsScreen(appEnv, vehicles.size, onOpenVehicle = { selected = Screen.VEHICLE })
+                }
             }
         }
     }
@@ -471,46 +505,104 @@ private fun MileageApp(env: Env) {
 }
 
 @Composable
-private fun TopHeader(
-    title: String, vehicles: List<Vehicle>, current: Vehicle,
-    onPick: (Vehicle) -> Unit, onSettings: () -> Unit
-) {
-    var open by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().background(Ink).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
+    val entries = listOf(
+        Screen.HOME to Icons.Default.Dashboard,
+        Screen.VEHICLE to Icons.AutoMirrored.Filled.DirectionsBike,
+        Screen.TRIPS to Icons.Default.LocationOn,
+        Screen.FUEL to Icons.Default.WaterDrop
+    )
+    Box(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        Column(Modifier.weight(1f)) {
-            Row {
-                Text("Bike Mileage ", color = White, fontSize = 19.sp, fontFamily = DashboardFont, fontWeight = FontWeight.Bold)
-                Text("Pro", color = Teal, fontSize = 19.sp, fontFamily = DashboardFont, fontWeight = FontWeight.Bold)
-            }
-            Text(if (title == "Home") "MIDNIGHT EDITION" else title, color = Muted, fontSize = 11.sp)
-        }
-        if (title == "Home") {
-            IconButton(onClick = onSettings) {
-                Icon(Icons.Default.SettingsIcon, contentDescription = "Settings", tint = Muted)
-            }
-        } else Box {
-            Row(
-                Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF1A3C4A))
-                    .clickable { open = true }.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.DirectionsBike, contentDescription = null, tint = Teal, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(current.name, color = White, fontSize = 12.sp, maxLines = 1, modifier = Modifier.widthIn(max = 120.dp))
-                Icon(Icons.Default.ArrowDropDown, contentDescription = "Switch vehicle", tint = Teal)
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                vehicles.forEach { v ->
-                    DropdownMenuItem(
-                        text = { Text(if (v.id == current.id) "● ${v.name}" else v.name) },
-                        onClick = { open = false; onPick(v) }
-                    )
+        Box(
+            Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(NavigationPanel)
+        )
+        Row(
+            Modifier.widthIn(max = 720.dp).fillMaxWidth().height(80.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            entries.forEach { (screen, icon) ->
+                val active = screen == selected
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.offset(y = if (active) (-8).dp else 4.dp)
+                            .size(if (active) 60.dp else 48.dp)
+                            .clip(CircleShape).background(if (active) Teal else Color.Transparent)
+                            .selectable(selected = active, role = Role.Tab, onClick = { onSelect(screen) }),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = screen.label, tint = if (active) AccentInk else Muted)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TopHeader(
+    screen: Screen, vehicles: List<Vehicle>, current: Vehicle, onPick: (Vehicle) -> Unit,
+    onBack: () -> Unit, onSettings: () -> Unit, onAddFuel: () -> Unit
+) {
+    var open by remember(screen) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val showBack = screen == Screen.SETTINGS || screen == Screen.ADD_FUEL
+        if (showBack) {
+            HeaderIcon(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        }
+        Text(
+            screen.label, Modifier.weight(1f), color = White, fontSize = 24.sp, lineHeight = 29.sp,
+            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
+        if (screen == Screen.HOME || screen == Screen.TRIPS) {
+            Box(Modifier.fillMaxWidth(0.33f)) {
+                Surface(onClick = { open = true }, shape = CircleShape, color = Panel, border = BorderStroke(1.dp, CardBorder)) {
+                    Row(
+                        Modifier.padding(start = 10.dp, end = 4.dp).heightIn(min = 42.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(7.dp).background(Teal, CircleShape))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            current.name, Modifier.weight(1f, fill = false), color = White,
+                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Switch vehicle", tint = Muted)
+                    }
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    vehicles.forEach { v ->
+                        DropdownMenuItem(
+                            text = { Text(if (v.id == current.id) "● ${v.name}" else v.name) },
+                            onClick = { open = false; onPick(v) }
+                        )
+                    }
+                }
+            }
+        }
+        if (screen == Screen.FUEL) {
+            Button(onClick = onAddFuel, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("+ Add") }
+        }
+        if (!showBack) {
+            HeaderIcon(onClick = onSettings) { Icon(Icons.Default.SettingsIcon, contentDescription = "Settings") }
+        }
+    }
+}
+
+@Composable
+private fun HeaderIcon(onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Surface(
+        onClick = onClick, modifier = Modifier.size(48.dp), shape = CircleShape,
+        color = Panel, contentColor = White, border = BorderStroke(1.dp, CardBorder)
+    ) {
+        Box(contentAlignment = Alignment.Center) { icon() }
     }
 }
 

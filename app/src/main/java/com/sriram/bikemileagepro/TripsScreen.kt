@@ -3,7 +3,6 @@ package com.sriram.bikemileagepro
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,10 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,10 +31,11 @@ private fun placeLabel(place: String, lat: Double?, lon: Double?): String =
     place.ifBlank { GeoNames.coords(lat, lon) }
 
 @SuppressLint("MissingPermission")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TripsScreen(
     env: Env, vehicle: Vehicle, trips: List<TripRecord>,
-    tripMileage: Map<Long, TripMileage?>, onOpenVehicle: () -> Unit
+    tripMileage: Map<Long, TripMileage?>, overall: Double, onOpenVehicle: () -> Unit
 ) {
     val ui = env.ui
     val live = ui.live
@@ -88,107 +85,79 @@ internal fun TripsScreen(
 
     val isBluetoothConnected = activeDevice != null || ui.obdState == ObdState.ECU_READY || ui.obdState == ObdState.ADAPTER_READY
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            SectionTitle("Ride tracking", "Distance, route and speed for ${vehicle.name}.")
+    var route by remember(live.uid) { mutableStateOf(emptyList<Pair<Double, Double>>()) }
+    LaunchedEffect(live.uid, live.lastFixAt) {
+        if (live.uid.isNotEmpty()) {
+            route = withContext(Dispatchers.IO) { env.db.activePoints(live.uid).takeLast(200) }
         }
-        item {
-            // Native Bluetooth & Fuel Sync Status
-            Surface(color = Panel, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Color(0xFF20384B))) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("CONNECTION STATUS", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (isBluetoothConnected) StatusChip("BLUETOOTH CONNECTED", Green)
-                        else StatusChip("BLUETOOTH DISCONNECTED", Red)
-                    }
-                    Text(
-                        when {
-                            bluetoothAdapter?.isEnabled != true -> "Turn on Bluetooth in your phone settings."
-                            !isBluetoothConnected -> "Connect to your bike in your phone's Bluetooth settings to enable trip start and fuel sync."
-                            else -> "Connected to ${ui.connectedName.ifBlank { "Bike" }} — Fuel consumption synced & ready."
-                        },
-                        color = Muted, fontSize = 11.sp
-                    )
-                }
-            }
-        }
-        item {
-            Surface(color = Panel, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, Color(0xFF254357))) {
-                Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            when (live.state) {
-                                TripState.IDLE -> "CURRENT TRIP DISTANCE"
-                                TripState.RUNNING -> "TRACKING · ${liveVehicleName.uppercase()}"
-                                TripState.PAUSED -> "PAUSED · ${liveVehicleName.uppercase()}"
-                            },
-                            color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp, modifier = Modifier.weight(1f)
-                        )
-                        if (live.state == TripState.RUNNING) StatusChip("● LIVE", Teal)
-                        if (live.state == TripState.PAUSED) StatusChip("❚❚ PAUSED", Orange)
-                    }
-                    Text(fmt(live.distanceKm, 2), color = Teal, fontSize = 52.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("KILOMETRES", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
-                    Spacer(Modifier.height(15.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MetricPill("SPEED", "${live.speedKmh.toInt()} km/h", Modifier.weight(1f))
-                        MetricPill("MAX", "${live.maxSpeed.toInt()} km/h", Modifier.weight(1f))
-                        MetricPill("TIME", formatDuration(ui.elapsedMs), Modifier.weight(1f))
-                    }
-                    if (live.state != TripState.IDLE) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            "Start: " + if (live.startLat != null) GeoNames.coords(live.startLat, live.startLon) else "waiting for a GPS fix…",
-                            color = Muted, fontSize = 11.sp
-                        )
-                        if (live.lastLat != null) Text("Now: " + GeoNames.coords(live.lastLat, live.lastLon), color = Muted, fontSize = 11.sp)
-                    }
-                    Spacer(Modifier.height(18.dp))
+    }
 
-                    // Start Trip enabled ONLY when phone Bluetooth is connected
-                    when (live.state) {
-                        TripState.IDLE -> Button(
-                            onClick = { env.actions.startTrip(vehicle.id) },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = isBluetoothConnected,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Teal,
-                                contentColor = Ink,
-                                disabledContainerColor = Color(0xFF152935)
-                            )
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                            Text(
-                                if (!isBluetoothConnected) "CONNECT BLUETOOTH TO START" else "START TRIP",
-                                fontWeight = FontWeight.Bold
-                            )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val gpsReady = ui.hasLocationPermission && ui.locationEnabled
+                StatusChip(if (gpsReady) "GPS on" else "GPS unavailable", if (gpsReady) Teal else Red)
+                FilterChip(
+                    selected = isBluetoothConnected, onClick = onOpenVehicle,
+                    label = { Text(if (isBluetoothConnected) "Vehicle connected" else "Connect vehicle") },
+                    shape = RoundedCornerShape(50)
+                )
+            }
+        }
+        item {
+            ScreenCard {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            CardLabel("Distance")
+                            Text("${fmt(live.distanceKm)} km", color = White, fontSize = 37.sp, lineHeight = 43.sp, fontWeight = FontWeight.Bold)
                         }
-                        TripState.RUNNING -> Button(
-                            onClick = { env.actions.pauseTrip() }, modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Orange, contentColor = Ink)
-                        ) {
-                            Icon(Icons.Default.Pause, contentDescription = null)
-                            Text("PAUSE TRIP", fontWeight = FontWeight.Bold)
-                        }
-                        TripState.PAUSED -> Button(
-                            onClick = { env.actions.resumeTrip() }, modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Ink)
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                            Text("RESUME TRIP", fontWeight = FontWeight.Bold)
+                        if (live.state == TripState.RUNNING) StatusChip("Live", Teal)
+                        if (live.state == TripState.PAUSED) StatusChip("Paused", Orange)
+                    }
+                    if (route.isNotEmpty()) RouteMap(route, height = 118.dp)
+                    else Box(Modifier.fillMaxWidth().heightIn(min = 105.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Default.Route, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
+                            CardLabel(if (live.state == TripState.IDLE) "Your route appears here during a trip." else "Waiting for a GPS fix…")
                         }
                     }
-                    if (live.state != TripState.IDLE) {
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(onClick = { env.actions.stopTrip() }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Default.Stop, contentDescription = null, tint = Orange)
-                            Text("STOP & SAVE TRIP", color = Orange)
-                        }
+                    if (live.state != TripState.IDLE && liveVehicleName.isNotBlank()) {
+                        CardLabel("$liveVehicleName · Max ${live.maxSpeed.toInt()} km/h")
                     }
                 }
             }
         }
-        item { SectionTitle("Ride history", "Saved trips for ${vehicle.name}. Tap a trip for the route and mileage.") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScreenMetric("Time", formatDuration(ui.elapsedMs), Modifier.weight(1f), compact = true)
+                ScreenMetric("Speed", live.speedKmh.toInt().toString(), Modifier.weight(1f), "km/h", compact = true)
+                val estimate = overall.takeIf { it > 0 && live.state != TripState.IDLE && live.vehicleId == vehicle.id }
+                ScreenMetric("Mileage est.", estimate?.let { fmt(it) } ?: "—", Modifier.weight(1f), "km/L", compact = true)
+            }
+        }
+        item {
+            if (live.state == TripState.IDLE) {
+                Button(
+                    onClick = { env.actions.startTrip(vehicle.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    enabled = isBluetoothConnected, shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text(if (isBluetoothConnected) "Start trip" else "Connect Bluetooth to start")
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val paused = live.state == TripState.PAUSED
+                OutlinedButton(
+                    onClick = { if (paused) env.actions.resumeTrip() else env.actions.pauseTrip() },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(16.dp)
+                ) { Text(if (paused) "Resume" else "Pause") }
+                Button(
+                    onClick = { env.actions.stopTrip() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = AccentInk)
+                ) { Text("Stop trip") }
+            }
+        }
+        item { CardLabel("Recent trips") }
         if (trips.isEmpty()) item { EmptyState("No trips recorded yet", "Connect your bike via Bluetooth in phone settings and start a ride.") }
         items(trips, key = { it.id }) { trip ->
             val m = tripMileage[trip.id]
