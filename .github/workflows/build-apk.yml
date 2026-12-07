@@ -62,9 +62,9 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${ANDROID_SIGNING_KEYSTORE_BASE64:-}" || -z "${ANDROID_SIGNING_STORE_PASSWORD:-}" || -z "${ANDROID_SIGNING_KEY_ALIAS:-}" || -z "${ANDROID_SIGNING_KEY_PASSWORD:-}" ]]; then
-            echo "::warning::Signing secrets are incomplete. Building a separate test app that installs alongside Bike Mileage Pro. Configure all four ANDROID_SIGNING secrets to build an update APK."
+            echo "::warning::Signing secrets are incomplete. Building a preview APK for side-by-side installation. Configure all four ANDROID_SIGNING secrets to build an update APK."
             echo "BIKE_MILEAGE_TEST_APK=true" >> "$GITHUB_ENV"
-            echo "BIKE_MILEAGE_APK_ARTIFACT=BikeMileagePro-side-by-side-test" >> "$GITHUB_ENV"
+            echo "BIKE_MILEAGE_APK_ARTIFACT=BikeMileagePro-preview" >> "$GITHUB_ENV"
             exit 0
           fi
           key_path="$RUNNER_TEMP/bikemileagepro-debug.keystore"

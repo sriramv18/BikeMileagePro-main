@@ -15,13 +15,11 @@ android {
 
         versionCode = 19
         versionName = "1.1.1"
-        manifestPlaceholders["appLabel"] = "Bike Mileage Pro"
     }
 
     if (System.getenv("BIKE_MILEAGE_TEST_APK") == "true") {
         buildTypes.getByName("debug").apply {
             applicationIdSuffix = ".testing"
-            manifestPlaceholders["appLabel"] = "Bike Mileage Pro Test"
         }
     }
 
