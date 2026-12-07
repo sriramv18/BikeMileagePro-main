@@ -46,10 +46,6 @@ jobs:
             echo "OK: $file"
           done
 
-          if ! grep -Fq 'versionName = "1.0.6"' app/build.gradle.kts; then
-            echo "ERROR: app/build.gradle.kts must declare versionName = \"1.0.6\""
-            exit 1
-          fi
           if ! grep -Eq 'android:foregroundServiceType="([^"]*\|)?location(\|[^"]*)?"' app/src/main/AndroidManifest.xml; then
             echo "ERROR: RideTrackingService location foreground-service type is missing from AndroidManifest.xml"
             exit 1
@@ -65,12 +61,8 @@ jobs:
           ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "$ANDROID_SIGNING_KEYSTORE_BASE64" && -z "$ANDROID_SIGNING_STORE_PASSWORD" && -z "$ANDROID_SIGNING_KEY_ALIAS" && -z "$ANDROID_SIGNING_KEY_PASSWORD" ]]; then
-            echo "::warning::Persistent signing is not configured. Gradle will use a runner-generated debug key. This APK can update an existing installation only if the signing keys match."
-            exit 0
-          fi
-          if [[ -z "$ANDROID_SIGNING_KEYSTORE_BASE64" || -z "$ANDROID_SIGNING_STORE_PASSWORD" || -z "$ANDROID_SIGNING_KEY_ALIAS" || -z "$ANDROID_SIGNING_KEY_PASSWORD" ]]; then
-            echo "::error::Persistent signing is partially configured. Set all four ANDROID_SIGNING secrets: KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+          if [[ -z "${ANDROID_SIGNING_KEYSTORE_BASE64:-}" || -z "${ANDROID_SIGNING_STORE_PASSWORD:-}" || -z "${ANDROID_SIGNING_KEY_ALIAS:-}" || -z "${ANDROID_SIGNING_KEY_PASSWORD:-}" ]]; then
+            echo "::error::APK signing requires the same key used for the installed app. Set all four ANDROID_SIGNING secrets: KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
             exit 1
           fi
           key_path="$RUNNER_TEMP/bikemileagepro-debug.keystore"
@@ -87,7 +79,7 @@ jobs:
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: BikeMileagePro-Native-Kotlin-v1.0.6-debug
+          name: BikeMileagePro-Native-Kotlin-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

@@ -111,15 +111,12 @@ internal class RideObdConnection private constructor(private val context: Contex
         emptyList()
     }
 
-    fun findConnectedClassic(): ScannedDevice? {
+    fun findPairedRideAdapter(): ScannedDevice? {
         if (autoDiscoverySuppressed || state.value.status !in listOf(ObdState.DISCONNECTED, ObdState.ERROR)) return null
         val knownAddress = prefs.getString("last_address", null)
-        return pairedClassicDevices().firstOrNull {
-            (it.likelyObd || it.address == knownAddress) && runCatching {
-                // Some Android builds expose the connection of a system-paired adapter here.
-                it.device.javaClass.getMethod("isConnected").invoke(it.device) == true
-            }.getOrDefault(false)
-        }
+        val paired = pairedClassicDevices()
+        if (knownAddress != null) return paired.firstOrNull { it.address == knownAddress }
+        return paired.filter { it.likelyObd }.singleOrNull()
     }
 
     companion object {

@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
         refreshLocationState()
         refreshRideNotifications()
         maybeConnectClassic()
+        maybeAutoStartTrip()
         if (ui.hasLocationPermission && !ui.locationEnabled) ui.showLocationDialog = true
     }
 
@@ -99,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             syncLive()
+            maybeAutoStartTrip()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -148,8 +150,8 @@ class MainActivity : ComponentActivity() {
         if (!obd.pendingAutoStart || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         refreshLocationState()
         if (!ui.hasLocationPermission || !ui.locationEnabled || !obd.state.value.ready) return
-        obd.markAutoStartHandled()
         val vehicleId = obd.state.value.vehicleId ?: db.vehicles().firstOrNull()?.id ?: return
+        obd.markAutoStartHandled()
         if (store.load().state != TripState.IDLE) return
         appPrefs.edit().putLong("selected_vehicle", vehicleId).apply()
         sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId)
@@ -159,7 +161,8 @@ class MainActivity : ComponentActivity() {
         val vehicleId = db.vehicles().let { vehicles ->
             vehicles.firstOrNull { it.id == actions.savedVehicleId() } ?: vehicles.firstOrNull()
         }?.id ?: return
-        obd.findConnectedClassic()?.let { obd.connect(it, vehicleId) }
+        if (store.load().state == TripState.RUNNING) return
+        obd.findPairedRideAdapter()?.let { obd.connect(it, vehicleId) }
     }
 
     // ---------------------------------------------------------------- state sync

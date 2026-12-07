@@ -17,6 +17,17 @@
 ## Build
 Use the included GitHub Actions workflow to build the debug APK. Source/ZIP structure was checked in this environment; a full Gradle build and physical adapter/bike test were not run here.
 
+### Update an installed APK
+
+Keep the same application ID and signing certificate, and increase `versionCode` for each distributed build. Configure these GitHub Actions repository secrets with the original APK signing key and its credentials.
+
+- `ANDROID_SIGNING_KEYSTORE_BASE64`
+- `ANDROID_SIGNING_STORE_PASSWORD`
+- `ANDROID_SIGNING_KEY_ALIAS`
+- `ANDROID_SIGNING_KEY_PASSWORD`
+
+Install the resulting APK over the existing app to keep local data. If Android rejects the update, compare the old and new APK certificate fingerprints with `apksigner verify --print-certs` and check their version codes. Keep the current app installed while investigating.
+
 
 ## v1.0.6 automatic trip start/stop
 
