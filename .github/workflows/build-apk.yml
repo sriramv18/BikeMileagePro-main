@@ -52,7 +52,7 @@ jobs:
           fi
           echo "Project structure verification passed."
 
-      - name: Prepare persistent debug signing key
+      - name: Select APK signing and build type
         shell: bash
         env:
           ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
@@ -62,12 +62,15 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${ANDROID_SIGNING_KEYSTORE_BASE64:-}" || -z "${ANDROID_SIGNING_STORE_PASSWORD:-}" || -z "${ANDROID_SIGNING_KEY_ALIAS:-}" || -z "${ANDROID_SIGNING_KEY_PASSWORD:-}" ]]; then
-            echo "::error::APK signing requires the same key used for the installed app. Set all four ANDROID_SIGNING secrets: KEYSTORE_BASE64, STORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
-            exit 1
+            echo "::warning::Signing secrets are incomplete. Building a separate test app that installs alongside Bike Mileage Pro. Configure all four ANDROID_SIGNING secrets to build an update APK."
+            echo "BIKE_MILEAGE_TEST_APK=true" >> "$GITHUB_ENV"
+            echo "BIKE_MILEAGE_APK_ARTIFACT=BikeMileagePro-side-by-side-test" >> "$GITHUB_ENV"
+            exit 0
           fi
           key_path="$RUNNER_TEMP/bikemileagepro-debug.keystore"
           printf '%s' "$ANDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$key_path"
           echo "ANDROID_SIGNING_KEYSTORE=$key_path" >> "$GITHUB_ENV"
+          echo "BIKE_MILEAGE_APK_ARTIFACT=BikeMileagePro-signed-update" >> "$GITHUB_ENV"
 
       - name: Build debug APK
         run: gradle --no-daemon clean assembleDebug
@@ -79,7 +82,7 @@ jobs:
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: BikeMileagePro-Native-Kotlin-debug
+          name: ${{ env.BIKE_MILEAGE_APK_ARTIFACT }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

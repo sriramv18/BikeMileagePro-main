@@ -17,7 +17,7 @@
 
     <application
         android:allowBackup="true"
-        android:label="Bike Mileage Pro"
+        android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar"

@@ -28,6 +28,8 @@ Keep the same application ID and signing certificate, and increase `versionCode`
 
 Install the resulting APK over the existing app to keep local data. If Android rejects the update, compare the old and new APK certificate fingerprints with `apksigner verify --print-certs` and check their version codes. Keep the current app installed while investigating.
 
+GitHub Actions publishes `BikeMileagePro-signed-update` when all signing secrets are configured. If any are missing, it publishes `BikeMileagePro-side-by-side-test` with package ID `com.sriram.bikemileagepro.testing`. This test app installs alongside the regular app and starts with its own data. GitHub runners may sign successive test builds with different debug keys.
+
 
 ## v1.0.6 automatic trip start/stop
 
