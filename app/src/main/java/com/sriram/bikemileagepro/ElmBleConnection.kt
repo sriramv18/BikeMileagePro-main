@@ -45,6 +45,9 @@ class ElmBleConnection(
     private var fuelRateLitresPerHour: Double? = null
     private var odometerKm: Double? = null
     private var timeout: Runnable? = null
+    private var connectionTimeout: Runnable? = null
+    private var retry: Runnable? = null
+    private var retriesRemaining = 0
     private var connectedDeviceName: String = ""
 
     private val knownServices = listOf(
@@ -61,29 +64,58 @@ class ElmBleConnection(
     )
     private val cccd = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
 
-    private fun report(state: ObdState, message: String) {
-        main.post { onState(state, message) }
+    @SuppressLint("MissingPermission")
+    fun connect(device: BluetoothDevice) {
+        disconnectSession()
+        val name = try { device.name } catch (_: SecurityException) { null }
+        connectedDeviceName = name ?: "OBD Device"
+        retriesRemaining = 2
+        onState(ObdState.CONNECTING, "Connecting to $connectedDeviceName…")
+        openGatt(device)
     }
 
     @SuppressLint("MissingPermission")
-    fun connect(device: BluetoothDevice) {
-        teardown()
-        val name = try { device.name } catch (_: SecurityException) { null }
-        connectedDeviceName = name ?: "OBD Device"
-        report(ObdState.CONNECTING, "Connecting to $connectedDeviceName…")
+    private fun openGatt(device: BluetoothDevice) {
         try {
-            gatt = if (Build.VERSION.SDK_INT >= 23)
-                device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
-            else device.connectGatt(appContext, false, callback)
-            if (gatt == null) report(ObdState.ERROR, "Could not start the BLE connection.")
+            val connection = device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
+            gatt = connection
+            if (connection == null) {
+                fail("Could not start the BLE connection.")
+                return
+            }
+            val deadline = Runnable {
+                if (gatt === connection && !ready) retryConnection(device, "BLE setup timed out.")
+            }
+            connectionTimeout = deadline
+            main.postDelayed(deadline, 20_000L)
         } catch (_: SecurityException) {
-            report(ObdState.ERROR, "Bluetooth permission denied.")
+            fail("Bluetooth permission denied.")
         }
     }
 
     fun disconnect() {
-        teardown()
-        report(ObdState.DISCONNECTED, "Disconnected")
+        disconnectSession()
+    }
+
+    private fun fail(message: String) {
+        disconnectSession()
+        onState(ObdState.ERROR, message)
+    }
+
+    private fun retryConnection(device: BluetoothDevice, message: String) {
+        if (ready || retriesRemaining == 0) {
+            fail(message)
+            return
+        }
+        disconnectSession()
+        retriesRemaining--
+        onState(ObdState.CONNECTING, "$message Retrying…")
+        val next = Runnable {
+            retry = null
+            openGatt(device)
+        }
+        retry = next
+        main.postDelayed(next, 1_000L)
     }
 
     fun refreshReadings() {
@@ -97,20 +129,27 @@ class ElmBleConnection(
     }
 
     @SuppressLint("MissingPermission")
-    private fun teardown() {
-        main.post {
-            cancelTimeout()
-            pending.clear()
-            current = null
-            ready = false
-            refreshingReadings = false
-            rx.setLength(0)
-            onReadings(ObdReadings())
-        }
+    private fun disconnectSession() {
+        retry?.let { main.removeCallbacks(it) }
+        retry = null
+        cancelConnectionTimeout()
+        cancelTimeout()
+        pending.clear()
+        current = null
+        ready = false
+        refreshingReadings = false
+        rx.setLength(0)
         val g = gatt
-        gatt = null         // callbacks from the old GATT are ignored once this is null
+        gatt = null
         tx = null
-        try { g?.disconnect(); g?.close() } catch (_: SecurityException) {}
+        try { g?.disconnect() } catch (_: SecurityException) {}
+        try { g?.close() } catch (_: SecurityException) {}
+        onReadings(ObdReadings())
+    }
+
+    private fun cancelConnectionTimeout() {
+        connectionTimeout?.let { main.removeCallbacks(it) }
+        connectionTimeout = null
     }
 
     private fun cancelTimeout() {
@@ -162,12 +201,12 @@ class ElmBleConnection(
         current = cmd
         rx.setLength(0)
         if (!write(cmd)) {
-            current = null
-            pending.clear()
-            ready = false
-            refreshingReadings = false
-            onReadings(ObdReadings())
-            onState(ObdState.ERROR, "Could not write '$cmd' to the adapter.")
+            if (ready) {
+                pending.clear()
+                finishInit()
+            } else {
+                fail("Could not write '$cmd' to the adapter.")
+            }
             return
         }
         val limit = if (cmd == "0100") 15_000L else 5_000L
@@ -181,8 +220,8 @@ class ElmBleConnection(
         current = null
         when (cmd) {
             "ATZ" -> {
-                pending.clear()
-                onState(ObdState.ERROR, "Connected over BLE, but the device did not answer like an ELM327 (no reply to ATZ).")
+                val connection = gatt ?: return
+                retryConnection(connection.device, "Connected over BLE, but the adapter did not answer ATZ.")
             }
             else -> sendNext()
         }
@@ -199,6 +238,12 @@ class ElmBleConnection(
         val clean = reply.replace('\r', ' ').replace('\n', ' ').trim()
         val compact = clean.replace(" ", "").uppercase()
         when (cmd) {
+            "ATZ" -> {
+                if (compact.isEmpty() || compact == "?" || compact == "ATZ") return fail("The adapter returned no usable ATZ response.")
+                cancelConnectionTimeout()
+                ready = true
+                onState(ObdState.ADAPTER_READY, "Bluetooth adapter connected. Checking bike diagnostics…")
+            }
             "0100" -> ecuAnswered = compact.contains("4100")
             "012F" -> fuelLevelPercent = obdValue(reply, "412F", 2)?.let { it * 100.0 / 255.0 }
             "015E" -> fuelRateLitresPerHour = obdValue(reply, "415E", 4)?.let { it / 20.0 }
@@ -244,24 +289,37 @@ class ElmBleConnection(
     private val callback = object : BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
-            if (g !== gatt) { try { g.close() } catch (_: Exception) {}; return }
-            if (status != BluetoothGatt.GATT_SUCCESS) {
-                report(ObdState.ERROR, "BLE connection error (status $status).")
-                teardown()
-            } else if (newState == BluetoothProfile.STATE_CONNECTED) {
-                report(ObdState.DISCOVERING, "Connected; discovering adapter services…")
-                g.discoverServices()
-            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                teardown()
-                report(ObdState.DISCONNECTED, "Disconnected")
+            main.post {
+                if (g !== gatt) return@post
+                when {
+                    status != BluetoothGatt.GATT_SUCCESS ->
+                        retryConnection(g.device, "BLE connection error (status $status).")
+                    newState == BluetoothProfile.STATE_CONNECTED -> {
+                        onState(ObdState.DISCOVERING, "Connected; discovering adapter services…")
+                        if (!runCatching { g.discoverServices() }.getOrDefault(false)) {
+                            retryConnection(g.device, "Could not start BLE service discovery.")
+                        }
+                    }
+                    newState == BluetoothProfile.STATE_DISCONNECTED -> {
+                        if (!ready) {
+                            retryConnection(g.device, "BLE disconnected during setup.")
+                        } else {
+                            disconnectSession()
+                            onState(ObdState.DISCONNECTED, "Bluetooth connection lost.")
+                        }
+                    }
+                }
             }
         }
 
-        @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            if (g !== gatt) return
+            main.post { if (g === gatt) configureUart(g, status) }
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun configureUart(g: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                report(ObdState.ERROR, "Service discovery failed (status $status).")
+                retryConnection(g.device, "Service discovery failed (status $status).")
                 return
             }
             var write: BluetoothGattCharacteristic? = null
@@ -282,33 +340,40 @@ class ElmBleConnection(
                 }
             }
             if (write == null || notify == null) {
-                report(ObdState.ERROR, "Connected, but no serial (UART) characteristic pair was found on this device.")
+                fail("Connected, but no serial (UART) characteristic pair was found on this device.")
                 return
             }
             tx = write
-            g.setCharacteristicNotification(notify, true)
-            val descriptor = notify.getDescriptor(cccd)
-            if (descriptor == null) {
-                main.post { if (g === gatt) startInit() }
-                return
-            }
-            val enable = if (notify.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
-                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-            if (Build.VERSION.SDK_INT >= 33) {
-                g.writeDescriptor(descriptor, enable)
-            } else {
-                @Suppress("DEPRECATION") descriptor.value = enable
-                @Suppress("DEPRECATION") g.writeDescriptor(descriptor)
+            try {
+                if (!g.setCharacteristicNotification(notify, true)) {
+                    retryConnection(g.device, "Could not subscribe to adapter notifications.")
+                    return
+                }
+                val descriptor = notify.getDescriptor(cccd)
+                if (descriptor == null) {
+                    startInit()
+                    return
+                }
+                val enable = if (notify.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
+                    BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                val queued = if (Build.VERSION.SDK_INT >= 33) {
+                    g.writeDescriptor(descriptor, enable) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    @Suppress("DEPRECATION") descriptor.value = enable
+                    @Suppress("DEPRECATION") g.writeDescriptor(descriptor)
+                }
+                if (!queued) retryConnection(g.device, "Could not request adapter notifications.")
+            } catch (_: SecurityException) {
+                fail("Bluetooth permission denied.")
             }
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-            if (g !== gatt || descriptor.uuid != cccd) return
-            if (status != BluetoothGatt.GATT_SUCCESS) {
-                report(ObdState.ERROR, "Could not enable adapter notifications (status $status).")
-                return
+            main.post {
+                if (g !== gatt || descriptor.uuid != cccd) return@post
+                if (status == BluetoothGatt.GATT_SUCCESS) startInit()
+                else retryConnection(g.device, "Could not enable adapter notifications (status $status).")
             }
-            main.post { if (g === gatt) startInit() }
         }
 
         @Deprecated("Deprecated in Android 13")

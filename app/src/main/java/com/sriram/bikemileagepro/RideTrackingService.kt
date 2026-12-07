@@ -101,7 +101,9 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private fun startGnssMonitoring() {
         val listener = object : GnssStatus.Callback() {
             override fun onStopped() {
-                if (activeGnss === this && listening && hadGpsFix) stopForLoss(RideLoss.GPS)
+                if (activeGnss !== this || !listening || !hadGpsFix) return
+                if (!gpsAvailable()) stopForLoss(RideLoss.GPS)
+                else if (!gpsTimeoutPending) armGpsTimeout()
             }
 
             override fun onSatelliteStatusChanged(status: GnssStatus) {
@@ -137,11 +139,14 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                         BluetoothDevice.TRANSPORT_BREDR -> RideLink.CLASSIC
                         else -> null
                     }
+                    val connection = obd.state.value
+                    // GATT and RFCOMM report their own disconnects. An untyped ACL event
+                    // can refer to another Bluetooth transport on the same adapter.
+                    if (!connection.ready || disconnectedLink == null || connection.link != disconnectedLink) return
                     val trip = store.load()
                     if (matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, device.address, disconnectedLink)) {
                         stopForLoss(RideLoss.BLUETOOTH)
                     }
-                    val connection = obd.state.value
                     if (matchesRideLink(connection.address, connection.link, device.address, disconnectedLink)) {
                         obd.disconnect()
                     }
@@ -382,8 +387,11 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 val link = obd.state.value
                 when {
                     !gpsAvailable() -> finishRide(RideLoss.GPS, settled)
-                    !link.ready || !matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, link.address, link.link) ->
-                        finishRide(RideLoss.BLUETOOTH, settled)
+                    !link.ready || !matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, link.address, link.link) -> {
+                        // The old process owned the Bluetooth session. Preserve the ride for recovery.
+                        store.save(settled, sync = true)
+                        try { enterForeground(settled) } catch (_: Exception) { stopSelf() }
+                    }
                     else -> {
                         val now = System.currentTimeMillis()
                         restartRunning(settled.copy(state = TripState.RUNNING, segmentStart = now, lastFixAt = now))

@@ -1,0 +1,234 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.sriram.bikemileagepro.testing"
+4    android:versionCode="20"
+5    android:versionName="1.1.2" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="26"
+9        android:targetSdkVersion="35" />
+10
+11    <uses-feature
+11-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:2:5-91
+12        android:name="android.hardware.bluetooth_le"
+12-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:2:19-63
+13        android:required="false" />
+13-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:2:64-88
+14    <uses-feature
+14-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:3:5-91
+15        android:name="android.hardware.location.gps"
+15-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:3:19-63
+16        android:required="false" />
+16-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:3:64-88
+17
+18    <uses-permission android:name="android.permission.INTERNET" />
+18-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:5:5-67
+18-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:5:22-64
+19    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+19-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:6:5-79
+19-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:6:22-76
+20    <uses-permission
+20-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:7:5-95
+21        android:name="android.permission.BLUETOOTH"
+21-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:7:22-65
+22        android:maxSdkVersion="30" />
+22-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:7:66-92
+23    <uses-permission
+23-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:8:5-101
+24        android:name="android.permission.BLUETOOTH_ADMIN"
+24-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:8:22-71
+25        android:maxSdkVersion="30" />
+25-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:8:72-98
+26    <uses-permission
+26-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:9:5-120
+27        android:name="android.permission.BLUETOOTH_SCAN"
+27-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:9:22-70
+28        android:usesPermissionFlags="neverForLocation" />
+28-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:9:71-117
+29    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+29-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:10:5-76
+29-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:10:22-73
+30    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+30-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:11:5-79
+30-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:11:22-76
+31    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+31-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:12:5-81
+31-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:12:22-78
+32    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+32-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:13:5-77
+32-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:13:22-74
+33    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+33-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:14:5-86
+33-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:14:22-83
+34    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+34-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:15:5-94
+34-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:15:22-91
+35    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+35-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:16:5-77
+35-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:16:22-74
+36
+37    <permission
+37-->[androidx.core:core:1.13.1] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3f4414e7258e46b34c51e68305e2ec6f/transformed/core-1.13.1/AndroidManifest.xml:22:5-24:47
+38        android:name="com.sriram.bikemileagepro.testing.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+38-->[androidx.core:core:1.13.1] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3f4414e7258e46b34c51e68305e2ec6f/transformed/core-1.13.1/AndroidManifest.xml:23:9-81
+39        android:protectionLevel="signature" />
+39-->[androidx.core:core:1.13.1] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3f4414e7258e46b34c51e68305e2ec6f/transformed/core-1.13.1/AndroidManifest.xml:24:9-44
+40
+41    <uses-permission android:name="com.sriram.bikemileagepro.testing.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+41-->[androidx.core:core:1.13.1] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3f4414e7258e46b34c51e68305e2ec6f/transformed/core-1.13.1/AndroidManifest.xml:26:5-97
+41-->[androidx.core:core:1.13.1] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3f4414e7258e46b34c51e68305e2ec6f/transformed/core-1.13.1/AndroidManifest.xml:26:22-94
+42
+43    <supports-screens
+43-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:9:5-12:40
+44        android:anyDensity="true"
+44-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:10:9-34
+45        android:largeScreens="true"
+45-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:11:9-36
+46        android:normalScreens="true" />
+46-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:12:9-37
+47
+48    <uses-feature
+48-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:14:5-16:36
+49        android:name="android.hardware.location.network"
+49-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:15:9-57
+50        android:required="false" />
+50-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:16:9-33
+51    <uses-feature
+51-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:20:5-22:36
+52        android:name="android.hardware.telephony"
+52-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:21:9-50
+53        android:required="false" />
+53-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:22:9-33
+54    <uses-feature
+54-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:23:5-25:36
+55        android:name="android.hardware.wifi"
+55-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:24:9-45
+56        android:required="false" />
+56-->[org.osmdroid:osmdroid-android:6.1.20] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3bfc120f7dbc48c1130ab799c571f8b4/transformed/osmdroid-android-6.1.20/AndroidManifest.xml:25:9-33
+57
+58    <application
+58-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:18:5-40:19
+59        android:allowBackup="true"
+59-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:19:9-35
+60        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+60-->[androidx.core:core:1.13.1] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/3f4414e7258e46b34c51e68305e2ec6f/transformed/core-1.13.1/AndroidManifest.xml:28:18-86
+61        android:debuggable="true"
+62        android:extractNativeLibs="false"
+63        android:icon="@mipmap/ic_launcher"
+63-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:21:9-43
+64        android:label="Bike Mileage Pro"
+64-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:20:9-41
+65        android:roundIcon="@mipmap/ic_launcher"
+65-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:22:9-48
+66        android:theme="@android:style/Theme.Material.NoActionBar"
+66-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:23:9-66
+67        android:usesCleartextTraffic="false" >
+67-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:24:9-45
+68        <activity
+68-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:25:9-34:20
+69            android:name="com.sriram.bikemileagepro.MainActivity"
+69-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:26:13-41
+70            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+70-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:29:13-113
+71            android:exported="true"
+71-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:27:13-36
+72            android:windowSoftInputMode="adjustResize" >
+72-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:28:13-55
+73            <intent-filter>
+73-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:30:13-33:29
+74                <action android:name="android.intent.action.MAIN" />
+74-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:31:17-69
+74-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:31:25-66
+75
+76                <category android:name="android.intent.category.LAUNCHER" />
+76-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:32:17-77
+76-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:32:27-74
+77            </intent-filter>
+78        </activity>
+79
+80        <service
+80-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:35:9-39:72
+81            android:name="com.sriram.bikemileagepro.RideTrackingService"
+81-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:36:13-48
+82            android:exported="false"
+82-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:37:13-37
+83            android:foregroundServiceType="location|connectedDevice"
+83-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:39:13-69
+84            android:stopWithTask="false" />
+84-->/home/sri/Documents/BikeMileagePro-main/app/src/main/AndroidManifest.xml:38:13-41
+85
+86        <activity
+86-->[androidx.compose.ui:ui-tooling-android:1.7.6] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/d4ab53c4d80d63d68ee160d2eeb8ddc0/transformed/ui-tooling-release/AndroidManifest.xml:23:9-25:39
+87            android:name="androidx.compose.ui.tooling.PreviewActivity"
+87-->[androidx.compose.ui:ui-tooling-android:1.7.6] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/d4ab53c4d80d63d68ee160d2eeb8ddc0/transformed/ui-tooling-release/AndroidManifest.xml:24:13-71
+88            android:exported="true" />
+88-->[androidx.compose.ui:ui-tooling-android:1.7.6] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/d4ab53c4d80d63d68ee160d2eeb8ddc0/transformed/ui-tooling-release/AndroidManifest.xml:25:13-36
+89
+90        <provider
+90-->[androidx.emoji2:emoji2:1.3.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/e9a4de5f87829d8e56de87ff35dfed60/transformed/emoji2-1.3.0/AndroidManifest.xml:24:9-32:20
+91            android:name="androidx.startup.InitializationProvider"
+91-->[androidx.emoji2:emoji2:1.3.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/e9a4de5f87829d8e56de87ff35dfed60/transformed/emoji2-1.3.0/AndroidManifest.xml:25:13-67
+92            android:authorities="com.sriram.bikemileagepro.testing.androidx-startup"
+92-->[androidx.emoji2:emoji2:1.3.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/e9a4de5f87829d8e56de87ff35dfed60/transformed/emoji2-1.3.0/AndroidManifest.xml:26:13-68
+93            android:exported="false" >
+93-->[androidx.emoji2:emoji2:1.3.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/e9a4de5f87829d8e56de87ff35dfed60/transformed/emoji2-1.3.0/AndroidManifest.xml:27:13-37
+94            <meta-data
+94-->[androidx.emoji2:emoji2:1.3.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/e9a4de5f87829d8e56de87ff35dfed60/transformed/emoji2-1.3.0/AndroidManifest.xml:29:13-31:52
+95                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+95-->[androidx.emoji2:emoji2:1.3.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/e9a4de5f87829d8e56de87ff35dfed60/transformed/emoji2-1.3.0/AndroidManifest.xml:30:17-75
+96                android:value="androidx.startup" />
+96-->[androidx.emoji2:emoji2:1.3.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/e9a4de5f87829d8e56de87ff35dfed60/transformed/emoji2-1.3.0/AndroidManifest.xml:31:17-49
+97            <meta-data
+97-->[androidx.lifecycle:lifecycle-process:2.8.7] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/ef3f1b8cf943e0590111f6b7a018d36f/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:29:13-31:52
+98                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+98-->[androidx.lifecycle:lifecycle-process:2.8.7] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/ef3f1b8cf943e0590111f6b7a018d36f/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:30:17-78
+99                android:value="androidx.startup" />
+99-->[androidx.lifecycle:lifecycle-process:2.8.7] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/ef3f1b8cf943e0590111f6b7a018d36f/transformed/lifecycle-process-2.8.7/AndroidManifest.xml:31:17-49
+100            <meta-data
+100-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+101                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+101-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+102                android:value="androidx.startup" />
+102-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+103        </provider>
+104
+105        <receiver
+105-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+106            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+106-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+107            android:directBootAware="false"
+107-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+108            android:enabled="true"
+108-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+109            android:exported="true"
+109-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+110            android:permission="android.permission.DUMP" >
+110-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
+111            <intent-filter>
+111-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+112                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+112-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+112-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
+113            </intent-filter>
+114            <intent-filter>
+114-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+115                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+115-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+115-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+116            </intent-filter>
+117            <intent-filter>
+117-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+118                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+118-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+118-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+119            </intent-filter>
+120            <intent-filter>
+120-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+121                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+121-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+121-->[androidx.profileinstaller:profileinstaller:1.4.0] /tmp/bike-112-test/gradle-cache/caches/8.9/transforms/5473644ba0bd49ef81962339d39248f6/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+122            </intent-filter>
+123        </receiver>
+124    </application>
+125
+126</manifest>
