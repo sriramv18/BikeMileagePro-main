@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
         obd.markAutoStartHandled()
         if (store.load().state != TripState.IDLE) return
         appPrefs.edit().putLong("selected_vehicle", vehicleId).apply()
-        sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId)
+        sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId, requireBluetooth = true)
     }
 
     private fun maybeConnectClassic() {
@@ -207,9 +207,12 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------------ actions
 
-    private fun sendServiceAction(action: String, foreground: Boolean, vehicleId: Long = -1L) {
+    private fun sendServiceAction(
+        action: String, foreground: Boolean, vehicleId: Long = -1L, requireBluetooth: Boolean = false
+    ) {
         val intent = Intent(this, RideTrackingService::class.java).setAction(action)
         if (vehicleId >= 0L) intent.putExtra(RideTrackingService.EXTRA_VEHICLE_ID, vehicleId)
+        if (requireBluetooth) intent.putExtra(RideTrackingService.EXTRA_REQUIRE_BLUETOOTH, true)
         try {
             if (foreground) startForegroundService(intent) else startService(intent)
         } catch (_: SecurityException) {
@@ -231,10 +234,6 @@ class MainActivity : ComponentActivity() {
                 return
             }
             if (!ui.locationEnabled) { ui.showLocationDialog = true; return }
-            if (!obd.state.value.ready) {
-                Toast.makeText(this@MainActivity, "Connect your bike’s Bluetooth adapter first.", Toast.LENGTH_SHORT).show()
-                return
-            }
             if (store.load().state != TripState.IDLE) {
                 Toast.makeText(this@MainActivity, "A trip is already in progress.", Toast.LENGTH_SHORT).show()
                 return

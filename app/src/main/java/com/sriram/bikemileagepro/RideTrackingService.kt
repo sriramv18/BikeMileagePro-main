@@ -59,6 +59,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         const val ACTION_FINISHED = "com.sriram.bikemileagepro.FINISHED"
         const val ACTION_SHOW_TRIPS = "com.sriram.bikemileagepro.SHOW_TRIPS"
         const val EXTRA_VEHICLE_ID = "vehicle_id"
+        const val EXTRA_REQUIRE_BLUETOOTH = "require_bluetooth"
         const val EXTRA_SAVED = "saved"
         const val EXTRA_DISTANCE = "distance_km"
         const val EXTRA_RESULT_MESSAGE = "result_message"
@@ -196,7 +197,10 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> begin(intent?.getLongExtra(EXTRA_VEHICLE_ID, -1L) ?: -1L)
+            ACTION_START -> begin(
+                intent.getLongExtra(EXTRA_VEHICLE_ID, -1L),
+                intent.getBooleanExtra(EXTRA_REQUIRE_BLUETOOTH, false)
+            )
             ACTION_PAUSE -> pause()
             ACTION_RESUME -> resume()
             ACTION_STOP -> finishRide()
@@ -302,7 +306,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
 
     // ---------------------------------------------------------------- lifecycle
 
-    private fun begin(vehicleId: Long) {
+    private fun begin(vehicleId: Long, requireBluetooth: Boolean) {
         val existing = store.load()
         if (existing.state != TripState.IDLE) {
             // A repeated tap or an interrupted service start can deliver START more than once.
@@ -310,8 +314,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             else ping()
             return
         }
-        val connection = obd.state.value
-        if (!gpsAvailable() || vehicleId < 0L || !connection.ready || connection.address == null) {
+        val connection = obd.state.value.takeIf { it.ready && it.address != null && it.vehicleId == vehicleId }
+        if (!gpsAvailable() || vehicleId < 0L || (requireBluetooth && connection == null)) {
             abortStart()
             return
         }
@@ -319,7 +323,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val trip = ActiveTrip(
             uid = UUID.randomUUID().toString(), vehicleId = vehicleId, state = TripState.RUNNING,
             startedAt = now, segmentStart = now, lastFixAt = now,
-            bluetoothAddress = connection.address, bluetoothLink = connection.link
+            bluetoothAddress = connection?.address, bluetoothLink = connection?.link
         )
         db.clearActivePoints()
         store.save(trip, sync = true)
@@ -360,8 +364,11 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             if (!monitoringRide) restoreAfterRestart()
             return
         }
-        val connection = obd.state.value
-        if (!gpsAvailable() || !connection.ready || connection.address == null || connection.vehicleId != trip.vehicleId) {
+        val connection = obd.state.value.takeIf {
+            it.ready && it.vehicleId == trip.vehicleId &&
+                matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, it.address, it.link)
+        }
+        if (!gpsAvailable() || (trip.bluetoothAddress != null && connection == null)) {
             try {
                 enterForeground(trip)
                 showTripResult("Ride still paused", "Connect this bike’s Bluetooth adapter and enable GPS to resume.")
@@ -371,8 +378,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         }
         val now = System.currentTimeMillis()
         val running = trip.copy(
-            state = TripState.RUNNING, segmentStart = now, lastFixAt = now,
-            bluetoothAddress = connection.address, bluetoothLink = connection.link
+            state = TripState.RUNNING, segmentStart = now, lastFixAt = now
         )
         restartRunning(running)
     }
@@ -387,7 +393,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 val link = obd.state.value
                 when {
                     !gpsAvailable() -> finishRide(RideLoss.GPS, settled)
-                    !link.ready || !matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, link.address, link.link) -> {
+                    trip.bluetoothAddress != null &&
+                        (!link.ready || !matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, link.address, link.link)) -> {
                         // The old process owned the Bluetooth session. Preserve the ride for recovery.
                         store.save(settled, sync = true)
                         try { enterForeground(settled) } catch (_: Exception) { stopSelf() }

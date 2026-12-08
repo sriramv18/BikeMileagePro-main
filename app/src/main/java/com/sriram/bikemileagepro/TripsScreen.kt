@@ -106,9 +106,9 @@ internal fun TripsScreen(
             if (live.state == TripState.IDLE) {
                 Button(
                     onClick = { env.actions.startTrip(vehicle.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    enabled = isBluetoothConnected, shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
-                    Text(if (isBluetoothConnected) "Start trip" else "Connect Bluetooth to start")
+                    Text(if (isBluetoothConnected) "Start trip" else "Start GPS trip")
                 }
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val paused = live.state == TripState.PAUSED

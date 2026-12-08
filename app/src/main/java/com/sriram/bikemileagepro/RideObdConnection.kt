@@ -47,11 +47,12 @@ internal class RideObdConnection private constructor(private val context: Contex
     @SuppressLint("MissingPermission")
     fun connect(device: ScannedDevice, vehicleId: Long) {
         val current = state.value
-        if (current.address == device.address && current.status != ObdState.DISCONNECTED && current.status != ObdState.ERROR) return
+        val link = if (device.classic) RideLink.CLASSIC else RideLink.BLE
+        if (matchesRideLink(current.address, current.link, device.address, link) &&
+            current.status != ObdState.DISCONNECTED && current.status != ObdState.ERROR) return
         autoDiscoverySuppressed = false
         disconnect()
         val connection = generation
-        val link = if (device.classic) RideLink.CLASSIC else RideLink.BLE
         mutableState.value = RideObdState(
             status = ObdState.CONNECTING, deviceName = device.name, address = device.address,
             vehicleId = vehicleId, link = link, message = "Connecting to ${device.name}…"
