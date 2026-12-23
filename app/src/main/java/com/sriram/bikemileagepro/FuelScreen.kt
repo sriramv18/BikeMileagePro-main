@@ -122,6 +122,7 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CardLabel("Fuel date and time")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
                         val current = runCatching { LocalDateTime.parse(date, dateFormat) }.getOrElse { LocalDateTime.now() }
@@ -130,7 +131,7 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
                             error = null
                         }, current.year, current.monthValue - 1, current.dayOfMonth).show()
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.DateRange, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -144,8 +145,9 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
                             error = null
                         }, current.hour, current.minute, android.text.format.DateFormat.is24HourFormat(context)).show()
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Time: " + date.takeLast(5)) }
+                    modifier = Modifier.weight(1f)
+                ) { Text(date.takeLast(5)) }
+                }
                 FuelFieldCard(FuelField.ODOMETER, odo, active == FuelField.ODOMETER) { active = FuelField.ODOMETER }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FuelFieldCard(FuelField.AMOUNT, amount, active == FuelField.AMOUNT, Modifier.weight(1f)) { active = FuelField.AMOUNT }
@@ -164,6 +166,14 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
                     Modifier.weight(1f), "km/L", compact = true,
                     change = preview?.let { changeFrom(it.kmPerL, overall, "vs avg") }
                 )
+            }
+        }
+        item {
+            ScreenCard {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Full tank", Modifier.weight(1f), color = White)
+                    Switch(checked = fullTank, onCheckedChange = { fullTank = it })
+                }
             }
         }
         item {
@@ -232,7 +242,7 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CardLabel("Fuel log details")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = fullTank, onClick = { fullTank = !fullTank }, label = { Text("Full tank") })
+                    CardLabel(if (fullTank) "Full tank" else "Partial fill")
                 }
                 if (preview == null) CardLabel(
                     if (fullTank) "Mileage needs two full-tank logs with increasing odometer readings."
