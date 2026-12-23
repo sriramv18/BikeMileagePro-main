@@ -34,14 +34,14 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 
-internal val Ink = Color(0xFFF1FAF5)
-internal val Panel = Color(0xFFE5F4EC)
-internal val Panel2 = Color(0xFFD7EEE2)
-internal val Teal = Color(0xFF007A55)
-internal val Muted = Color(0xFF47685B)
-internal val White = Color(0xFF103D30)
+internal val Ink = Color(0xFFF3FAF7)
+internal val Panel = Color(0xFFE6F4EE)
+internal val Panel2 = Color(0xFFE6F4EE)
+internal val Teal = Color(0xFF0F5E4E)
+internal val Muted = Color(0xFF5B6B66)
+internal val White = Color(0xFF1F2A27)
 internal val Orange = Color(0xFF926000)
-internal val Green = Color(0xFF087A48)
+internal val Green = Color(0xFF0F5E4E)
 internal val Red = Color(0xFFB42332)
 @OptIn(ExperimentalTextApi::class)
 internal val AppFont = FontFamily(
@@ -131,11 +131,11 @@ internal fun DarkField(label: String, value: String, onValue: (String) -> Unit, 
             value = value, onValueChange = onValue, modifier = Modifier.fillMaxWidth(),
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Teal, unfocusedBorderColor = Color(0xFFA4CBBB),
+                focusedBorderColor = Teal, unfocusedBorderColor = Color(0xFFC9E3D9),
                 focusedTextColor = White, unfocusedTextColor = White,
                 cursorColor = Teal, focusedLabelColor = Teal,
-                unfocusedContainerColor = Color(0xFFF8FCFA),
-                focusedContainerColor = Color(0xFFF8FCFA)
+                unfocusedContainerColor = Color(0xFFFFFFFF),
+                focusedContainerColor = Color(0xFFFFFFFF)
             )
         )
     }
@@ -147,8 +147,8 @@ internal fun RouteMap(
     points: List<Pair<Double, Double>>, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 190.dp,
     stops: List<RideStop> = emptyList(), selectedStop: Int? = null
 ) {
-    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)).background(Color(0xFFF8FCFA))) {
-        if (points.isEmpty()) return@Canvas
+    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFFFFF))) {
+        if (points.none { it.first.isFinite() && it.second.isFinite() }) return@Canvas
         val allPoints = points.filter { it.first.isFinite() } + stops.map { it.latitude to it.longitude }
         val minLat = allPoints.minOf { it.first }; val maxLat = allPoints.maxOf { it.first }
         val minLon = allPoints.minOf { it.second }; val maxLon = allPoints.maxOf { it.second }
@@ -172,8 +172,8 @@ internal fun RouteMap(
             }
             drawPath(path, Teal, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        drawCircle(Green, radius = 7.dp.toPx(), center = pt(points.first()))
-        drawCircle(Orange, radius = 7.dp.toPx(), center = pt(points.last()))
+        drawCircle(Green, radius = 7.dp.toPx(), center = pt(points.first { it.first.isFinite() && it.second.isFinite() }))
+        drawCircle(Orange, radius = 7.dp.toPx(), center = pt(points.last { it.first.isFinite() && it.second.isFinite() }))
         if (stops.isNotEmpty()) {
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = AccentInk.toArgb()

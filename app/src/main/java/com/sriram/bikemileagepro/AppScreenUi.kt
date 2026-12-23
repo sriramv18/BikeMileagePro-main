@@ -17,9 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal val ScreenPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)
-internal val CardBorder = White.copy(alpha = 0.14f)
+internal val CardBorder = Color(0xFFC9E3D9)
 internal val AccentInk = Color(0xFFFFFFFF)
-internal val NavigationPanel = Color(0xFFEAF7EF)
+internal val NavigationPanel = Color(0xFFFFFFFF)
 internal val ScreenCardShape = RoundedCornerShape(20.dp)
 
 @Composable

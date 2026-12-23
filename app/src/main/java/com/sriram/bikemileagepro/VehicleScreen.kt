@@ -73,6 +73,7 @@ internal fun VehicleScreen(
                 }
             }
         }
+        item { BikePhotoCard(selected.name, onEnterModel = { showEdit = true }) }
         if (showEdit) item {
             ScreenCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -101,7 +102,7 @@ internal fun VehicleScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Ink)
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = AccentInk)
                     ) { Text("SAVE VEHICLE DETAILS", fontWeight = FontWeight.Bold) }
                     if (vehicles.size > 1) {
                         TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
@@ -126,7 +127,6 @@ internal fun VehicleScreen(
                 )
             }
         }
-        item { BikePhotoCard(selected.name) }
     }
 
     if (showAdd) AddVehicleDialog(
