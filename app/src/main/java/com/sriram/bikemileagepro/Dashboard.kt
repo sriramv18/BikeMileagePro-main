@@ -30,7 +30,8 @@ private enum class MileageChartSource(val label: String) { TRIPS("Per trip"), FI
 @Composable
 internal fun DashboardScreen(
     context: Context, fuels: List<FuelRecord>, trips: List<TripRecord>,
-    intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, activeTrip: ActiveTrip?
+    intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, activeTrip: ActiveTrip?,
+    vehicleName: String, onTrips: () -> Unit, onFuel: () -> Unit, onVehicle: () -> Unit
 ) {
     val prefs = remember { context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
     var period by remember { mutableStateOf(Period.entries.firstOrNull { it.name == prefs.getString("chart_period", "DAY") } ?: Period.DAY) }
@@ -43,8 +44,8 @@ internal fun DashboardScreen(
     val (accent, icon) = when (metric) {
         ChartMetric.MILEAGE -> Green to Icons.Default.Speed
         ChartMetric.DISTANCE -> Teal to Icons.Default.Route
-        ChartMetric.SPEND -> Color(0xFF926000) to Icons.Default.LocalGasStation
-        ChartMetric.TRIPS -> Color(0xFF397D65) to Icons.Default.Eco
+        ChartMetric.SPEND -> Color(0xFFE0A526) to Icons.Default.LocalGasStation
+        ChartMetric.TRIPS -> Color(0xFF5FA88F) to Icons.Default.Eco
     }
     val today = LocalDate.now().toString()
     val month = YearMonth.now()
@@ -83,6 +84,18 @@ internal fun DashboardScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        BikePhotoCard(vehicleName)
+        ScreenMetric("Overall mileage", MileageCalc.overall(intervals, trips).takeIf { it.isFinite() && it > 0 }?.let { fmt(it) } ?: "—", unit = "km/L")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ScreenMetric("Distance", fmt(trips.filter { it.distanceKm.isFinite() && it.distanceKm >= 0 }.sumOf { it.distanceKm }), Modifier.weight(1f), "km", compact = true)
+            ScreenMetric("Fuel spend", "₹" + fmt(fuels.filter { it.amount.isFinite() && it.amount >= 0 }.sumOf { it.amount }), Modifier.weight(1f), compact = true)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onTrips, modifier = Modifier.weight(1f)) { Text("Trips") }
+            OutlinedButton(onClick = onFuel, modifier = Modifier.weight(1f)) { Text("Add fuel") }
+            OutlinedButton(onClick = onVehicle, modifier = Modifier.weight(1f)) { Text("Vehicle") }
+        }
+        Text("Ride analytics", color = White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         FlowRow(
             Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(12.dp)).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -96,7 +109,7 @@ internal fun DashboardScreen(
                     },
                     label = { Text(option.label, fontSize = 12.sp) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = accent, selectedLabelColor = AccentInk, labelColor = White
+                        selectedContainerColor = accent, selectedLabelColor = if (metric == ChartMetric.SPEND || metric == ChartMetric.TRIPS) White else AccentInk, labelColor = White
                     )
                 )
             }
