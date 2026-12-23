@@ -463,8 +463,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
         Screen.HOME to Icons.Default.Home,
         Screen.VEHICLE to Icons.Default.TwoWheeler,
         Screen.TRIPS to Icons.Default.Route,
-        Screen.FUEL to Icons.Default.LocalGasStation,
-        Screen.SETTINGS to Icons.Default.SettingsIcon
+        Screen.FUEL to Icons.Default.LocalGasStation
     )
     Surface(color = NavigationPanel, border = BorderStroke(1.dp, CardBorder)) {
         Box(
@@ -499,19 +498,13 @@ private fun DashboardHeader(
     vehicles: List<Vehicle>, current: Vehicle, onPick: (Vehicle) -> Unit, onSettings: () -> Unit
 ) {
     var showVehicles by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
             Text("Bike Mileage Pro", Modifier.weight(1f), color = White, fontSize = 20.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box {
-                IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Dashboard menu") }
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                    DropdownMenuItem(text = { Text("Settings") }, onClick = { showMenu = false; onSettings() })
-                }
-            }
+            HeaderIcon(onClick = onSettings) { Icon(Icons.Default.SettingsIcon, contentDescription = "Settings") }
         }
         Box(Modifier.fillMaxWidth()) {
             Surface(
