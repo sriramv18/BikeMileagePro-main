@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -58,6 +60,9 @@ internal data class ScannedDevice(
 internal class UiState {
     var live by mutableStateOf(ActiveTrip())
     var elapsedMs by mutableLongStateOf(0L)
+    var waitingForMovement by mutableStateOf(false)
+    var gpsStopRemainingMs by mutableStateOf<Long?>(null)
+    var gpsSignalMissing by mutableStateOf(false)
     var needsRecovery by mutableStateOf(false)
     var dataVersion by mutableIntStateOf(0)
     var hasLocationPermission by mutableStateOf(false)
@@ -78,7 +83,9 @@ internal class UiState {
 internal interface AppActions {
     fun savedVehicleId(): Long
     fun saveSelectedVehicle(id: Long)
-    fun startTrip(vehicleId: Long)
+    fun readyToRide(vehicleId: Long)
+    fun disableGpsDetection()
+    fun keepRecording()
     fun pauseTrip()
     fun resumeTrip()
     fun stopTrip()
@@ -155,11 +162,15 @@ internal fun DarkField(label: String, value: String, onValue: (String) -> Unit, 
 
 /** Offline route preview drawn on a Canvas. No map key or network needed. */
 @Composable
-internal fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 190.dp) {
+internal fun RouteMap(
+    points: List<Pair<Double, Double>>, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 190.dp,
+    stops: List<RideStop> = emptyList(), selectedStop: Int? = null
+) {
     Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)).background(Color(0xFF0D1C2A))) {
         if (points.isEmpty()) return@Canvas
-        val minLat = points.minOf { it.first }; val maxLat = points.maxOf { it.first }
-        val minLon = points.minOf { it.second }; val maxLon = points.maxOf { it.second }
+        val allPoints = points.filter { it.first.isFinite() } + stops.map { it.latitude to it.longitude }
+        val minLat = allPoints.minOf { it.first }; val maxLat = allPoints.maxOf { it.first }
+        val minLon = allPoints.minOf { it.second }; val maxLon = allPoints.maxOf { it.second }
         val lonScale = cos(Math.toRadians((minLat + maxLat) / 2.0))
         val w = max((maxLon - minLon) * lonScale, 1e-6)
         val h = max(maxLat - minLat, 1e-6)
@@ -174,51 +185,27 @@ internal fun RouteMap(points: List<Pair<Double, Double>>, modifier: Modifier = M
         if (points.size > 1) {
             val path = Path()
             points.forEachIndexed { i, p ->
+                if (p.first.isNaN()) return@forEachIndexed
                 val o = pt(p)
-                if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+                if (i == 0 || points[i - 1].first.isNaN()) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
             }
             drawPath(path, Teal, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         drawCircle(Green, radius = 7.dp.toPx(), center = pt(points.first()))
         drawCircle(Orange, radius = 7.dp.toPx(), center = pt(points.last()))
-    }
-}
-
-
-/** Line chart with value labels and date labels, using the same real bucket data as the bar chart. */
-@Composable
-internal fun LineChart(buckets: List<ChartBucket>, decimals: Int) {
-    if (buckets.isEmpty()) return
-    val maxValue = max(buckets.maxOf { it.value }, 1e-9)
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(170.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Canvas(Modifier.weight(1f).fillMaxHeight()) {
-                val left = 8.dp.toPx()
-                val right = size.width - 8.dp.toPx()
-                val top = 14.dp.toPx()
-                val bottom = size.height - 18.dp.toPx()
-                for (i in 0..3) {
-                    val y = top + (bottom - top) * i / 3f
-                    drawLine(Color(0xFF294254), Offset(left, y), Offset(right, y), 1.dp.toPx())
-                }
-                val points = buckets.mapIndexed { index, bucket ->
-                    val x = if (buckets.size == 1) (left + right) / 2f
-                    else left + (right - left) * index / (buckets.size - 1).toFloat()
-                    val y = bottom - (bucket.value / maxValue).toFloat().coerceIn(0f, 1f) * (bottom - top)
-                    Offset(x, y)
-                }
-                if (points.size > 1) {
-                    val path = Path().apply {
-                        points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
-                    }
-                    drawPath(path, Teal, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-                points.forEach { drawCircle(Teal, 4.dp.toPx(), it) }
+        if (stops.isNotEmpty()) {
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = AccentInk.toArgb()
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = 11.sp.toPx()
+            }
+            stops.forEachIndexed { index, stop ->
+                val offset = pt(stop.latitude to stop.longitude)
+                drawCircle(if (index == selectedStop) Teal else White, radius = 10.dp.toPx(), center = offset)
+                drawContext.canvas.nativeCanvas.drawText(
+                    "${index + 1}", offset.x, offset.y - (paint.ascent() + paint.descent()) / 2f, paint
+                )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            buckets.forEach { Text(it.label, color = Muted, fontSize = 8.sp, maxLines = 1) }
-        }
-        Text("Peak: ${fmt(maxValue, decimals)}", color = Muted, fontSize = 9.sp)
     }
 }

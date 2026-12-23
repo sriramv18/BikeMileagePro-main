@@ -43,7 +43,6 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
                 Column {
                     SettingsRow("Vehicles", vehicleCount.toString(), onOpenVehicle)
                     HorizontalDivider(color = CardBorder)
-                    SettingsRow("OBD adapter", env.ui.connectedName.ifBlank { "Not connected" }, onOpenVehicle)
                 }
             }
         }

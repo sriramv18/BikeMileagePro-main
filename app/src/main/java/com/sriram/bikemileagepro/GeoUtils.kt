@@ -38,12 +38,19 @@ object GeoNames {
 
     /** Blocking; call from a background thread. Returns null when no geocoder/network/result. */
     @Suppress("DEPRECATION")
-    fun reverse(context: Context, lat: Double, lon: Double): String? = try {
+    fun reverse(context: Context, lat: Double, lon: Double, streetDetail: Boolean = false): String? = try {
         if (!Geocoder.isPresent()) null else {
             val a = Geocoder(context, Locale.getDefault()).getFromLocation(lat, lon, 1)?.firstOrNull()
             a?.let {
-                listOfNotNull(it.subLocality ?: it.thoroughfare ?: it.featureName, it.locality)
-                    .distinct().joinToString(", ")
+                val area = it.subLocality ?: it.locality
+                val feature = it.featureName?.takeIf { name ->
+                    name.isNotBlank() && name.any(Char::isLetter) &&
+                        !name.equals(area, ignoreCase = true)
+                }
+                val parts = if (streetDetail) {
+                    listOfNotNull(it.thoroughfare ?: feature, area)
+                } else listOfNotNull(it.subLocality ?: it.thoroughfare ?: it.featureName, it.locality)
+                parts.filter { part -> part.isNotBlank() }.distinctBy { part -> part.lowercase() }.joinToString(", ")
             }?.takeIf { it.isNotBlank() }
         }
     } catch (_: Exception) {

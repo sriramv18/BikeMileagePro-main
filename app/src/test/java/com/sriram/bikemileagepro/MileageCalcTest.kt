@@ -11,8 +11,18 @@ class MileageCalcTest {
         FuelRecord(id, date, litres, litres * 100.0, odo, full)
 
     private fun trip(date: String, km: Double, fuelUsed: Double? = null) = TripRecord(
-        1L, "uid", 1L, date, km, 60.0, 30, null, null, null, null, "", "", "", fuelUsed
+        1L, "uid", 1L, date, km, 60.0, 30, null, null, null, null, "", "", "", fuelUsed, quality = "COMPLETE"
     )
+
+    @Test fun coverageGapsSurviveRouteDecodingAndBlockFuelEstimates() {
+        val points = RouteCodec.decode("13,80,0,2000,4;NaN,NaN,coverage;14,81,1,90000,3")
+        assertEquals(routeBreak, points[1])
+        for (status in listOf("PARTIAL", "INVALID")) {
+            val ride = trip("2026-12-10", 7.42, 1.0).copy(quality = status)
+            assertNull(MileageCalc.tripMileage(ride))
+            assertEquals(0.0, MileageCalc.overall(emptyList(), listOf(ride)), 0.001)
+        }
+    }
 
     @Test fun fullToFullGivesKmPerLitre() {
         val list = MileageCalc.intervals(listOf(
@@ -55,14 +65,24 @@ class MileageCalcTest {
         assertNull(MileageCalc.previewNewEntry(existing, 1150.0, 4.0, false))
     }
 
-    @Test fun tripMileageSources() {
-        val interval = FuelInterval(2, "2026-11-01 08:00", "2026-11-10 08:00", 150.0, 4.0)
-        assertEquals("Interval est.", MileageCalc.tripMileage(trip("2026-11-05 09:00", 20.0), listOf(interval), 30.0)!!.source)
-        assertEquals("Average est.", MileageCalc.tripMileage(trip("2026-12-01 09:00", 20.0), listOf(interval), 30.0)!!.source)
-        val actual = MileageCalc.tripMileage(trip("2026-11-05 09:00", 80.0, fuelUsed = 2.0), listOf(interval), 30.0)!!
+    @Test fun twoFullTanksDoNotAssignTheSameMileageToEveryRide() {
+        val fills = listOf(
+            FuelRecord(1, "2026-12-07", 12.0, 1299.0, 6534.0, true),
+            FuelRecord(2, "2026-12-12", 12.0, 1299.0, 7034.0, true)
+        )
+        val intervals = MileageCalc.intervals(fills)
+        val ride = trip("2026-12-09", 69.6)
+        assertEquals(500.0 / 12, MileageCalc.overall(intervals, listOf(ride)), 1e-9)
+        assertNull(MileageCalc.tripMileage(ride))
+        assertNull(MileageCalc.tripMileage(ride.copy(date = "2026-12-13")))
+        for (quality in listOf("INVALID", "LEGACY", "PARTIAL")) {
+            val unreliable = ride.copy(quality = quality, fuelUsedLitres = 12.0)
+            assertNull(MileageCalc.tripMileage(unreliable))
+            assertEquals(0.0, MileageCalc.overall(emptyList(), listOf(unreliable)), 0.0)
+        }
+        val actual = MileageCalc.tripMileage(ride.copy(fuelUsedLitres = 2.0))!!
         assertEquals("Actual", actual.source)
-        assertEquals(40.0, actual.kmPerL, 1e-9)
-        assertNull(MileageCalc.tripMileage(trip("2026-11-05 09:00", 20.0), emptyList(), 0.0))
+        assertEquals(34.8, actual.kmPerL, 1e-9)
     }
 
     @Test fun monthBucketsGroupAndWeight() {
@@ -149,5 +169,17 @@ class MileageCalcTest {
         assertEquals(200, sampled.size)
         assertEquals(points.first(), sampled.first())
         assertEquals(points.last(), sampled.last())
+    }
+
+    @Test fun invalidValuesDoNotHideValidDistanceAndFuelSpendBuckets() {
+        val day = "2026-12-08"
+        val distances = MileageCalc.distanceBuckets(listOf(trip(day, 0.24), trip(day, Double.NaN)), Period.DAY)
+        val fuels = listOf(
+            fuel(1, day, 2.5, 100.0, true),
+            fuel(2, day, 1.0, 101.0, true).copy(amount = Double.POSITIVE_INFINITY),
+            fuel(3, day, 1.0, 102.0, true).copy(amount = -50.0)
+        )
+        assertEquals(0.24, distances.single().value, 1e-9)
+        assertEquals(250.0, MileageCalc.spendBuckets(fuels, Period.DAY).single().value, 1e-9)
     }
 }

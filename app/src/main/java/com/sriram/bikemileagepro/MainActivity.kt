@@ -33,10 +33,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.*
@@ -87,7 +89,7 @@ class MainActivity : ComponentActivity() {
                     Toast.makeText(
                         this@MainActivity,
                         intent?.getStringExtra(RideTrackingService.EXTRA_RESULT_MESSAGE)
-                            ?: if (saved) "Trip saved (${fmt(km, 2)} km)." else "Trip ended — too short to save (under 20 m).",
+                            ?: if (saved) "Trip saved (${fmt(km, 2)} km)." else "Trip ended before any movement was recorded.",
                         Toast.LENGTH_LONG
                     ).show()
                     ui.dataVersion++
@@ -100,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             syncLive()
+            refreshLocationState()
+            maybeResumeGpsDetection()
             maybeAutoStartTrip()
             handler.postDelayed(this, 1000L)
         }
@@ -129,12 +133,12 @@ class MainActivity : ComponentActivity() {
         })
         if (intent.action == RideTrackingService.ACTION_SHOW_TRIPS) ui.openTripsRequest++
         db.vehicles() // guarantees at least one vehicle exists
-        // If the process died while a trip was running, convert it to PAUSED so it can be resumed or saved.
-        val saved = store.load()
-        if (saved.state == TripState.RUNNING && !RideTrackingService.isAlive) {
-            store.save(store.settleInterrupted(saved), sync = true)
-        }
         refreshLocationState()
+        val saved = store.load()
+        if (saved.state == TripState.RUNNING && !RideTrackingService.isAlive &&
+            saved.bluetoothAddress == null && ui.hasLocationPermission) {
+            sendServiceAction(RideTrackingService.ACTION_RESUME, true)
+        }
         requestNeededPermissions()
         syncLive()
         setContent {
@@ -146,15 +150,22 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- automatic ride lifecycle
 
+    private fun maybeResumeGpsDetection() {
+        if (RideTrackingService.isAlive || ui.live.state != TripState.IDLE ||
+            !ui.hasLocationPermission || !ui.locationEnabled) return
+        val vehicleId = RideTrackingService.enabledGpsVehicle(this) ?: return
+        sendServiceAction(RideTrackingService.ACTION_ARM_GPS, true, vehicleId)
+    }
+
     private fun maybeAutoStartTrip() {
         if (!obd.pendingAutoStart || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         refreshLocationState()
         if (!ui.hasLocationPermission || !ui.locationEnabled || !obd.state.value.ready) return
         val vehicleId = obd.state.value.vehicleId ?: db.vehicles().firstOrNull()?.id ?: return
         obd.markAutoStartHandled()
-        if (store.load().state != TripState.IDLE) return
+        if (store.load().state != TripState.IDLE || RideTrackingService.enabledGpsVehicle(this) != null) return
         appPrefs.edit().putLong("selected_vehicle", vehicleId).apply()
-        sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId, requireBluetooth = true)
+        sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId)
     }
 
     private fun maybeConnectClassic() {
@@ -170,6 +181,9 @@ class MainActivity : ComponentActivity() {
     private fun syncLive() {
         val t = store.load()
         ui.live = t
+        ui.waitingForMovement = RideTrackingService.waitingVehicleId != null
+        ui.gpsStopRemainingMs = RideTrackingService.gpsStopRemainingMs
+        ui.gpsSignalMissing = RideTrackingService.gpsSignalMissing
         ui.elapsedMs = t.elapsedMillis()
         ui.needsRecovery = t.state != TripState.IDLE && !RideTrackingService.isAlive
     }
@@ -207,12 +221,9 @@ class MainActivity : ComponentActivity() {
 
     // ------------------------------------------------------------------ actions
 
-    private fun sendServiceAction(
-        action: String, foreground: Boolean, vehicleId: Long = -1L, requireBluetooth: Boolean = false
-    ) {
+    private fun sendServiceAction(action: String, foreground: Boolean, vehicleId: Long = -1L) {
         val intent = Intent(this, RideTrackingService::class.java).setAction(action)
         if (vehicleId >= 0L) intent.putExtra(RideTrackingService.EXTRA_VEHICLE_ID, vehicleId)
-        if (requireBluetooth) intent.putExtra(RideTrackingService.EXTRA_REQUIRE_BLUETOOTH, true)
         try {
             if (foreground) startForegroundService(intent) else startService(intent)
         } catch (_: SecurityException) {
@@ -226,22 +237,18 @@ class MainActivity : ComponentActivity() {
         override fun savedVehicleId(): Long = appPrefs.getLong("selected_vehicle", -1L)
         override fun saveSelectedVehicle(id: Long) { appPrefs.edit().putLong("selected_vehicle", id).apply() }
 
-        override fun startTrip(vehicleId: Long) {
+        override fun readyToRide(vehicleId: Long) {
             refreshLocationState()
-            if (!ui.hasLocationPermission) {
-                requestNeededPermissions()
+            if (!ui.hasLocationPermission || !ui.locationEnabled) {
+                if (!ui.hasLocationPermission) requestNeededPermissions()
                 ui.showLocationDialog = true
                 return
             }
-            if (!ui.locationEnabled) { ui.showLocationDialog = true; return }
-            if (store.load().state != TripState.IDLE) {
-                Toast.makeText(this@MainActivity, "A trip is already in progress.", Toast.LENGTH_SHORT).show()
-                return
-            }
-            obd.markAutoStartHandled()
-            sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId)
+            sendServiceAction(RideTrackingService.ACTION_ARM_GPS, true, vehicleId)
         }
 
+        override fun disableGpsDetection() = sendServiceAction(RideTrackingService.ACTION_DISARM_GPS, false)
+        override fun keepRecording() = sendServiceAction(RideTrackingService.ACTION_KEEP_RECORDING, false)
         override fun pauseTrip() = sendServiceAction(RideTrackingService.ACTION_PAUSE, false)
         override fun resumeTrip() {
             refreshLocationState()
@@ -460,7 +467,7 @@ private fun MileageTheme(content: @Composable () -> Unit) {
 }
 
 private enum class Screen(val label: String) {
-    HOME("Dashboard"), VEHICLE("Vehicle"), TRIPS("Trip"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel"),
+    HOME("Dashboard"), VEHICLE("Vehicle"), TRIPS("Trips"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel"),
     TRIP_DETAILS("Trip details"), TRIP_MAP("Trip map")
 
 }
@@ -501,12 +508,8 @@ private fun MileageApp(env: Env) {
     val fuels = remember(version, vehicle.id) { db.fuels(vehicle.id) }
     val intervals = remember(fuels) { MileageCalc.intervals(fuels) }
     val overall = remember(intervals, trips) { MileageCalc.overall(intervals, trips) }
-    val level = ui.obdReadings.fuelLevelPercent.takeIf { ui.obdVehicleId == vehicle.id }
-    val estimatedRange = details.tankLitres?.let { capacity ->
-        level?.takeIf { it in 0.0..100.0 && overall > 0 }?.let { capacity * (it / 100) * overall }
-    }?.takeIf { it.isFinite() }
-    val tripMileage = remember(trips, intervals, overall) {
-        trips.associate { it.id to MileageCalc.tripMileage(it, intervals, overall) }
+    val tripMileage = remember(trips) {
+        trips.associate { it.id to MileageCalc.tripMileage(it) }
     }
     val closeScreen = {
         selected = when (selected) {
@@ -537,32 +540,29 @@ private fun MileageApp(env: Env) {
             contentAlignment = Alignment.TopCenter
         ) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-                TopHeader(
-                    screen = selected, vehicles = vehicles, current = vehicle,
-                    onPick = { vehicleId = it.id },
-                    onBack = closeScreen,
-                    onSettings = { settingsReturn = selected; selected = Screen.SETTINGS },
-                    onAddFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }
-                )
-                if ((selected == Screen.HOME || selected == Screen.TRIPS) &&
-                    (!ui.hasLocationPermission || !ui.locationEnabled)) LocationBanner(env)
+                val openSettings = { settingsReturn = selected; selected = Screen.SETTINGS }
+                if (selected == Screen.HOME) {
+                    DashboardHeader(vehicles, vehicle, onPick = { vehicleId = it.id }, onSettings = openSettings)
+                } else {
+                    TopHeader(
+                        screen = selected, vehicles = vehicles, current = vehicle,
+                        onPick = { vehicleId = it.id },
+                        onBack = closeScreen,
+                        onSettings = openSettings,
+                        onAddFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }
+                    )
+                }
+                if (selected == Screen.TRIPS && (!ui.hasLocationPermission || !ui.locationEnabled)) LocationBanner(env)
                 when (selected) {
-                    Screen.HOME -> {
-                        val prefs = remember(env.context) { env.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
-                        val weekStart = WeekStart.fromPreference(prefs.getString(WEEK_START_PREF, null))
-                        val week = RideWeek.containing(java.time.LocalDate.now(), weekStart)
-                        val weekly = remember(version, vehicle.id, week) { db.weeklyRides(vehicle.id, week) }
-                        DashboardScreen(
-                            env.context, overall, estimatedRange, fuels, trips, intervals, tripMileage, weekly,
-                            onOpenTrips = { selected = Screen.TRIPS }
-                        )
-                    }
+                    Screen.HOME -> DashboardScreen(
+                        env.context, fuels, trips, intervals, tripMileage,
+                        activeTrip = ui.live.takeIf { it.state != TripState.IDLE && it.vehicleId == vehicle.id }
+                    )
                     Screen.VEHICLE -> VehicleScreen(
                         appEnv, vehicles, vehicle, details, overall, fuels, onSelect = { vehicleId = it }
                     )
                     Screen.TRIPS -> TripsScreen(
-                        appEnv, vehicle, trips, tripMileage, overall, tripListState,
-                        onOpenVehicle = { selected = Screen.VEHICLE },
+                        appEnv, vehicle, trips, tripMileage, tripListState,
                         onOpenTrip = { id -> selectedTripId = id; selected = Screen.TRIP_DETAILS },
                         onOpenMap = { liveMapTripUid = ui.live.uid; selected = Screen.TRIP_MAP }
                     )
@@ -571,7 +571,7 @@ private fun MileageApp(env: Env) {
                         if (trip != null) TripDetailsScreen(appEnv, trip, tripMileage[trip.id], onDeleted = closeScreen)
                         else EmptyState("Trip unavailable", "Go back to your saved trips.")
                     }
-                    Screen.TRIP_MAP -> LiveTripMapScreen(appEnv, overall.takeIf { it > 0 && ui.live.vehicleId == vehicle.id })
+                    Screen.TRIP_MAP -> LiveTripMapScreen(appEnv)
                     Screen.FUEL -> FuelScreen(appEnv, fuels, intervals, overall, saved = savedFuelVehicle == vehicle.id)
                     Screen.ADD_FUEL -> AddFuelScreen(appEnv, vehicle, fuels, overall) {
                         savedFuelVehicle = vehicle.id
@@ -590,35 +590,75 @@ private fun MileageApp(env: Env) {
 @Composable
 private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
     val entries = listOf(
-        Screen.HOME to Icons.Default.Dashboard,
-        Screen.VEHICLE to Icons.AutoMirrored.Filled.DirectionsBike,
-        Screen.TRIPS to Icons.Default.LocationOn,
-        Screen.FUEL to Icons.Default.WaterDrop
+        Screen.HOME to Icons.Default.Home,
+        Screen.VEHICLE to Icons.Default.TwoWheeler,
+        Screen.TRIPS to Icons.Default.Route,
+        Screen.FUEL to Icons.Default.LocalGasStation
     )
-    Box(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars),
-        contentAlignment = Alignment.BottomCenter
-    ) {
+    Surface(color = NavigationPanel, border = BorderStroke(1.dp, CardBorder)) {
         Box(
-            Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(NavigationPanel)
-        )
-        Row(
-            Modifier.widthIn(max = 720.dp).fillMaxWidth().height(80.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars),
+            contentAlignment = Alignment.Center
         ) {
-            entries.forEach { (screen, icon) ->
-                val active = screen == selected
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier.offset(y = if (active) (-8).dp else 4.dp)
-                            .size(if (active) 60.dp else 48.dp)
-                            .clip(CircleShape).background(if (active) Teal else Color.Transparent)
-                            .selectable(selected = active, role = Role.Tab, onClick = { onSelect(screen) }),
-                        contentAlignment = Alignment.Center
+            Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(min = 62.dp)) {
+                entries.forEach { (screen, icon) ->
+                    val active = screen == selected
+                    val tint = if (active) Teal else White
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 62.dp)
+                            .selectable(selected = active, role = Role.Tab, onClick = { onSelect(screen) })
+                            .padding(horizontal = 2.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
-                        Icon(icon, contentDescription = screen.label, tint = if (active) AccentInk else Muted)
+                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(25.dp))
+                        Text(screen.label, color = tint, fontSize = 11.sp, maxLines = 1,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardHeader(
+    vehicles: List<Vehicle>, current: Vehicle, onPick: (Vehicle) -> Unit, onSettings: () -> Unit
+) {
+    var showVehicles by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
+            Text("Bike Mileage Pro", Modifier.weight(1f), color = White, fontSize = 20.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box {
+                IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Dashboard menu") }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(text = { Text("Settings") }, onClick = { showMenu = false; onSettings() })
+                }
+            }
+        }
+        Text("Dashboard", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.fillMaxWidth()) {
+            Surface(
+                onClick = { showVehicles = true }, modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp), color = Panel2, border = BorderStroke(1.dp, CardBorder)
+            ) {
+                Row(Modifier.padding(horizontal = 13.dp).heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = White)
+                    Text(current.name, Modifier.weight(1f), color = White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Switch vehicle", tint = White)
+                }
+            }
+            DropdownMenu(expanded = showVehicles, onDismissRequest = { showVehicles = false }) {
+                vehicles.forEach { vehicle ->
+                    DropdownMenuItem(
+                        text = { Text(vehicle.name) },
+                        onClick = { showVehicles = false; onPick(vehicle) }
+                    )
                 }
             }
         }
@@ -644,7 +684,7 @@ private fun TopHeader(
             screen.label, Modifier.weight(1f), color = White, fontSize = 24.sp, lineHeight = 29.sp,
             fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
         )
-        if (screen == Screen.HOME || screen == Screen.TRIPS) {
+        if (screen == Screen.TRIPS) {
             Box(Modifier.fillMaxWidth(0.33f)) {
                 Surface(onClick = { open = true }, shape = CircleShape, color = Panel, border = BorderStroke(1.dp, CardBorder)) {
                     Row(

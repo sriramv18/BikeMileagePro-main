@@ -22,7 +22,7 @@ enum class Period(val label: String) { DAY("Day"), MONTH("Month"), YEAR("Year") 
 enum class ChartDisplay(val label: String) { BAR("Bar"), LINE("Line") }
 
 enum class ChartMetric(val label: String, val unit: String) {
-    MILEAGE("Mileage", "km/L"), DISTANCE("Distance", "km"), SPEND("Fuel spend", "₹"), TRIPS("Trips", "rides")
+    MILEAGE("Mileage", "km/L"), DISTANCE("Distance", "km"), SPEND("Fuel spend", "₹"), TRIPS("Saved rides", "rides")
 }
 
 /** source is "Actual", "Interval est." or "Average est." */
@@ -73,10 +73,7 @@ object MileageCalc {
         return (amount / pricePerLitre).takeIf { amount.isFinite() && pricePerLitre.isFinite() && it.isFinite() && it > 0.0 }
     }
 
-    private fun measuredTrips(trips: List<TripRecord>): List<TripRecord> = trips.filter {
-        val litres = it.fuelUsedLitres
-        litres != null && litres.isFinite() && litres > 0.0 && it.distanceKm.isFinite() && it.distanceKm > 0.0
-    }
+    private fun measuredTrips(trips: List<TripRecord>): List<TripRecord> = trips.filter { tripMileage(it) != null }
 
     private fun measuredMileage(trips: List<TripRecord>): Double? {
         val measured = measuredTrips(trips)
@@ -93,20 +90,13 @@ object MileageCalc {
     fun mileageByFuelId(intervals: List<FuelInterval>): Map<Long, Double> =
         intervals.associate { it.fuelId to it.kmPerL }
 
-    /**
-     * Mileage for one trip. Uses the litres the rider entered for the trip when present,
-     * otherwise the mileage of the full-tank interval the trip happened in, otherwise the
-     * overall average. Only the first case is a real measurement for that trip.
-     */
-    fun tripMileage(trip: TripRecord, intervals: List<FuelInterval>, overall: Double): TripMileage? {
-        val used = trip.fuelUsedLitres
-        if (used != null && used.isFinite() && used > 0.0 && trip.distanceKm.isFinite() && trip.distanceKm > 0.0) {
-            return TripMileage(trip.distanceKm / used, "Actual")
-        }
-        val interval = intervals.lastOrNull { it.startDate <= trip.date && trip.date <= it.endDate }
-        if (interval != null) return TripMileage(interval.kmPerL, "Interval est.")
-        if (overall > 0.0) return TripMileage(overall, "Average est.")
-        return null
+    // Refills measure a tank interval and cannot identify fuel consumed by one ride.
+    fun tripMileage(trip: TripRecord): TripMileage? {
+        if (trip.quality != "COMPLETE") return null
+        val used = trip.fuelUsedLitres ?: return null
+        if (!used.isFinite() || used <= 0.0) return null
+        val value = trip.distanceKm / used
+        return if (value.isFinite() && value > 0) TripMileage(value, "Actual") else null
     }
 
     /** Live preview of what saving a new fuel entry would calculate (null if not calculable). */
@@ -141,14 +131,16 @@ object MileageCalc {
     }
 
     fun distanceBuckets(trips: List<TripRecord>, period: Period): List<ChartBucket> =
-        trips.groupBy { key(it.date, period) }.toSortedMap().map { (k, v) ->
-            ChartBucket(label(k, period), v.sumOf { it.distanceKm })
-        }
+        trips.filter { it.distanceKm.isFinite() && it.distanceKm >= 0.0 }
+            .groupBy { key(it.date, period) }.toSortedMap().map { (k, v) ->
+                ChartBucket(label(k, period), v.sumOf { it.distanceKm })
+            }
 
     fun spendBuckets(fuels: List<FuelRecord>, period: Period): List<ChartBucket> =
-        fuels.groupBy { key(it.date, period) }.toSortedMap().map { (k, v) ->
-            ChartBucket(label(k, period), v.sumOf { it.amount })
-        }
+        fuels.filter { it.amount.isFinite() && it.amount >= 0.0 }
+            .groupBy { key(it.date, period) }.toSortedMap().map { (k, v) ->
+                ChartBucket(label(k, period), v.sumOf { it.amount })
+            }
 
     fun tripBuckets(trips: List<TripRecord>, period: Period): List<ChartBucket> =
         trips.filter { it.distanceKm.isFinite() && it.distanceKm >= 0.0 }

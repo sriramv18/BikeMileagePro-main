@@ -1,13 +1,23 @@
 package com.sriram.bikemileagepro
 
 import android.content.Context
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Eco
+import androidx.compose.material.icons.filled.LocalGasStation
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -16,37 +26,31 @@ import java.time.YearMonth
 
 private enum class MileageChartSource(val label: String) { TRIPS("Per trip"), FILLS("Per fill-up") }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DashboardScreen(
-    context: Context, overall: Double, estimatedRange: Double?, fuels: List<FuelRecord>, trips: List<TripRecord>,
-    intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, weekly: WeeklyRides,
-    onOpenTrips: () -> Unit
+    context: Context, fuels: List<FuelRecord>, trips: List<TripRecord>,
+    intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, activeTrip: ActiveTrip?
 ) {
     val prefs = remember { context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
-    var period by remember { mutableStateOf(Period.entries.firstOrNull { it.name == prefs.getString("chart_period", "MONTH") } ?: Period.MONTH) }
-    var metric by remember { mutableStateOf(ChartMetric.entries.firstOrNull { it.name == prefs.getString("chart_metric", "MILEAGE") } ?: ChartMetric.MILEAGE) }
+    var period by remember { mutableStateOf(Period.entries.firstOrNull { it.name == prefs.getString("chart_period", "DAY") } ?: Period.DAY) }
+    var metric by remember { mutableStateOf(ChartMetric.entries.firstOrNull { it.name == prefs.getString("chart_metric", "DISTANCE") } ?: ChartMetric.DISTANCE) }
     var source by remember {
         mutableStateOf(if (tripMileage.values.any { it != null }) MileageChartSource.TRIPS else MileageChartSource.FILLS)
     }
-    var showOptions by remember { mutableStateOf(false) }
-    val display = ChartDisplay.entries.firstOrNull { it.name == prefs.getString("chart_display", "BAR") } ?: ChartDisplay.BAR
+    val display = ChartDisplay.entries.firstOrNull { it.name == prefs.getString("chart_display", null) }
+        ?: if (metric == ChartMetric.SPEND) ChartDisplay.LINE else ChartDisplay.BAR
+    val (accent, icon) = when (metric) {
+        ChartMetric.MILEAGE -> Green to Icons.Default.Speed
+        ChartMetric.DISTANCE -> Teal to Icons.Default.Route
+        ChartMetric.SPEND -> Color(0xFFFFBE45) to Icons.Default.LocalGasStation
+        ChartMetric.TRIPS -> Color(0xFFC59AFF) to Icons.Default.Eco
+    }
     val today = LocalDate.now().toString()
-    var activityDate by remember { mutableStateOf(prefs.getString("dashboard_selected_day", today) ?: today) }
-    val daily = remember(activityDate, trips, fuels, intervals) { MileageCalc.dailySummary(activityDate, trips, fuels, intervals) }
     val month = YearMonth.now()
     val lastMonth = month.minusMonths(1)
-    val todayKm = remember(today, trips) { trips.filter { it.date.take(10) == today }.sumOf { it.distanceKm } }
-    val monthlySpend = remember(month, fuels) { fuels.filter { it.date.startsWith(month.toString()) }.sumOf { it.amount } }
-    val previousSpend = remember(lastMonth, fuels) { fuels.filter { it.date.startsWith(lastMonth.toString()) }.sumOf { it.amount } }
-    val monthlyMileage = remember(month, intervals) { MileageCalc.overall(intervals.filter { it.endDate.startsWith(month.toString()) }) }
-    val previousMileage = remember(lastMonth, intervals) { MileageCalc.overall(intervals.filter { it.endDate.startsWith(lastMonth.toString()) }) }
-    val lastTrip = trips.maxByOrNull { it.date }
-    val travelBuckets = remember(trips, tripMileage, period) {
-        val length = when (period) { Period.DAY -> 10; Period.MONTH -> 7; Period.YEAR -> 4 }
-        trips.mapNotNull { trip -> tripMileage[trip.id]?.let { trip.date.take(length) to it.kmPerL } }
-            .groupBy({ it.first }, { it.second })
-            .toSortedMap()
-            .map { (date, values) -> ChartBucket(if (period == Period.DAY) date.drop(5) else date, values.average()) }
+    val travelBuckets = remember(trips, period) {
+        MileageCalc.mileageBuckets(emptyList(), period, trips)
     }
     val buckets = remember(metric, period, source, intervals, travelBuckets, trips, fuels) {
         when (metric) {
@@ -54,115 +58,122 @@ internal fun DashboardScreen(
             ChartMetric.DISTANCE -> MileageCalc.distanceBuckets(trips, period)
             ChartMetric.SPEND -> MileageCalc.spendBuckets(fuels, period)
             ChartMetric.TRIPS -> MileageCalc.tripBuckets(trips, period)
-        }.takeLast(7)
+        }.filter { it.value.isFinite() && it.value >= 0.0 }.takeLast(7)
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ScreenMetric(
-                    "Avg mileage", if (overall > 0) fmt(overall) else "—", Modifier.weight(1f), "km/L",
-                    change = changeFrom(monthlyMileage, previousMileage, "vs last month").takeIf { monthlyMileage > 0 }
+    val (windowStart, currentStart) = when (period) {
+        Period.DAY -> LocalDate.parse(today).let { it.minusDays(1) to it }
+        Period.MONTH -> lastMonth.atDay(1) to month.atDay(1)
+        Period.YEAR -> LocalDate.parse(today).withDayOfYear(1).let { it.minusYears(1) to it }
+    }
+    val previousValue = remember(metric, trips, fuels, windowStart, currentStart) {
+        fun inPreviousPeriod(date: String): Boolean {
+            val day = date.take(10)
+            return day >= windowStart.toString() && day < currentStart.toString()
+        }
+        when (metric) {
+            ChartMetric.DISTANCE -> trips.filter { inPreviousPeriod(it.date) && it.distanceKm.isFinite() && it.distanceKm >= 0 }.sumOf { it.distanceKm }
+            ChartMetric.SPEND -> fuels.filter { inPreviousPeriod(it.date) && it.amount.isFinite() && it.amount >= 0 }.sumOf { it.amount }
+            ChartMetric.TRIPS -> trips.count { inPreviousPeriod(it.date) && it.distanceKm.isFinite() && it.distanceKm >= 0 }.toDouble()
+            ChartMetric.MILEAGE -> null
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        FlowRow(
+            Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(12.dp)).padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            ChartMetric.entries.forEach { option ->
+                FilterChip(
+                    selected = option == metric,
+                    onClick = {
+                        metric = option
+                        prefs.edit().putString("chart_metric", option.name).apply()
+                    },
+                    label = { Text(option.label, fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = accent, selectedLabelColor = AccentInk, labelColor = White
+                    )
                 )
-                ScreenMetric("Today", fmt(todayKm), Modifier.weight(1f), "km")
             }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ScreenMetric("Est. range", estimatedRange?.let { fmt(it, 0) } ?: "—", Modifier.weight(1f), "km")
-                ScreenMetric(
-                    "Fuel spend · month", "₹${fmt(monthlySpend, 0)}", Modifier.weight(1f),
-                    change = changeFrom(monthlySpend, previousSpend, "vs last month")?.let { (message, color) ->
-                        message to if (color == Green) Red else Green
-                    }
-                )
-            }
-        }
-        item {
-            val change = weekly.current.count - weekly.previous.count
-            val trend = when {
-                change > 0 -> "▲ $change vs last week" to Green
-                change < 0 -> "▼ ${-change} vs last week" to Red
-                else -> null
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ScreenMetric("Trips this week", weekly.current.count.toString(), Modifier.weight(1f), change = trend)
-                    ScreenMetric("Climb this week", weekly.current.climbMeters?.let { fmt(it, 0) } ?: "—", Modifier.weight(1f), "m")
-                }
-                CardLabel("Weekly distance ${fmt(weekly.current.km)} km · Ride time ${formatDuration(weekly.current.seconds * 1000L)}")
-            }
-        }
-        item {
-            ScreenCard {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(metric.label, Modifier.weight(1f), color = White, fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { showOptions = !showOptions }) { Text(if (showOptions) "Done" else "Chart options") }
-                    }
-                    ScreenSegments(Period.entries, period, { it.label }) {
-                        period = it
-                        prefs.edit().putString("chart_period", it.name).apply()
-                    }
-                    if (showOptions) ScreenSegments(ChartMetric.entries, metric, { it.label }) {
-                        metric = it
-                        prefs.edit().putString("chart_metric", it.name).apply()
-                    }
-                    if (buckets.isEmpty()) {
-                        CardLabel(if (metric == ChartMetric.MILEAGE) "Record fuel use to see mileage trends." else "No ${metric.label.lowercase()} records yet.")
-                    } else if (display == ChartDisplay.LINE) {
-                        LineChart(buckets, if (metric == ChartMetric.MILEAGE) 1 else 0)
-                    } else {
-                        val average = overall.takeIf { metric == ChartMetric.MILEAGE && it > 0 }
-                        MileageBars(buckets, average)
-                        if (average != null) CardLabel("▲ Green at or above average · ▼ red below")
-                    }
-                    if (metric == ChartMetric.MILEAGE) {
-                        ScreenSegments(MileageChartSource.entries, source, { it.label }) { source = it }
+        Row(
+            Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(12.dp)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Period.entries.forEach { option ->
+                Surface(
+                    onClick = { period = option; prefs.edit().putString("chart_period", option.name).apply() },
+                    modifier = Modifier.weight(1f),
+                    color = if (period == option) Teal else Color.Transparent,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Box(Modifier.heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
+                        Text(option.label, color = if (period == option) AccentInk else White, fontSize = 13.sp)
                     }
                 }
             }
         }
-        item {
-            val route = remember(lastTrip?.route) { RouteCodec.decode(lastTrip?.route.orEmpty()) }
-            ScreenCard(Modifier.clickable(onClick = onOpenTrips)) {
-                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (route.isNotEmpty()) RouteMap(route, Modifier.width(86.dp), height = 68.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        CardLabel("Last trip")
-                        if (lastTrip == null) {
-                            Text("No trips recorded", color = White, fontWeight = FontWeight.SemiBold)
-                        } else {
-                            val start = lastTrip.startPlace.ifBlank { GeoNames.coords(lastTrip.startLat, lastTrip.startLon) }
-                            val end = lastTrip.endPlace.ifBlank { GeoNames.coords(lastTrip.endLat, lastTrip.endLon) }
-                            Text("$start → $end", color = White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            val mileage = tripMileage[lastTrip.id]?.let { " · ${fmt(it.kmPerL)} km/L" }.orEmpty()
-                            CardLabel("${fmt(lastTrip.distanceKm)} km · ${lastTrip.durationMinutes} min$mileage")
+        Surface(
+            Modifier.fillMaxWidth(), shape = ScreenCardShape,
+            color = accent.copy(alpha = 0.14f).compositeOver(Ink),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.30f))
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Icon(icon, contentDescription = null, tint = accent)
+                    Text("${metric.label} by ${period.label.lowercase()}", Modifier.weight(1f),
+                        color = White, fontWeight = FontWeight.Bold)
+                }
+                if (metric == ChartMetric.TRIPS) CardLabel("Counts completed rides for this vehicle.")
+                if (buckets.isEmpty()) {
+                    CardLabel(when (metric) {
+                        ChartMetric.MILEAGE -> "Record fuel use to see mileage trends."
+                        ChartMetric.SPEND -> "Add a fuel entry with an amount to see spending."
+                        else -> "Save a ride to see this chart."
+                    })
+                } else {
+                    val total = if (metric == ChartMetric.MILEAGE) buckets.map { it.value }.average() else buckets.sumOf { it.value }
+                    CardLabel(if (metric == ChartMetric.MILEAGE) "Average shown" else "Total")
+                    Text(metric.chartValue(total), color = White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (metric == ChartMetric.TRIPS) {
+                            val activeDate = activeTrip?.startedAt?.let { startedAt ->
+                                java.time.Instant.ofEpochMilli(startedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+                            }
+                            val activeLabel = activeDate?.let {
+                                when (period) {
+                                    Period.DAY -> it.drop(5)
+                                    Period.MONTH -> it.take(7)
+                                    Period.YEAR -> it.take(4)
+                                }
+                            }
+                            val started = total.toInt() + if (buckets.any { it.label == activeLabel }) 1 else 0
+                            DashboardCountChip("Started $started")
+                            DashboardCountChip("Completed ${total.toInt()}", accent.copy(alpha = 0.28f))
+                        }
+                        previousValue?.let { previous ->
+                            DashboardCountChip("Previous ${period.label.lowercase()} · ${metric.chartValue(previous)}")
                         }
                     }
+                    DashboardChart(buckets, metric, display, accent)
+                }
+                if (metric == ChartMetric.MILEAGE) {
+                    ScreenSegments(MileageChartSource.entries, source, { it.label }) { source = it }
                 }
             }
         }
-        if (showOptions) item {
-            ScreenCard {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Daily activity", color = White, fontWeight = FontWeight.Bold)
-                    OutlinedButton(onClick = {
-                        val date = runCatching { LocalDate.parse(activityDate) }.getOrElse { LocalDate.now() }
-                        android.app.DatePickerDialog(
-                            context,
-                            { _, year, monthIndex, day ->
-                                activityDate = LocalDate.of(year, monthIndex + 1, day).toString()
-                                prefs.edit().putString("dashboard_selected_day", activityDate).apply()
-                            },
-                            date.year, date.monthValue - 1, date.dayOfMonth
-                        ).show()
-                    }) { Text(activityDate) }
-                    CardLabel("Distance ${fmt(daily.distanceKm, 2)} km · Fuel ₹${fmt(daily.fuelSpend, 0)}")
-                    CardLabel("Trips started ${daily.tripsStarted} · Completed ${daily.tripsEnded}")
-                    daily.mileageKmPerL?.let { CardLabel("Mileage ${fmt(it)} km/L") }
-                }
-            }
-        }
+    }
+}
+
+
+@Composable
+private fun DashboardCountChip(text: String, color: Color = Ink.copy(alpha = 0.55f)) {
+    Surface(shape = RoundedCornerShape(8.dp), color = color, border = BorderStroke(1.dp, CardBorder)) {
+        Text(text, Modifier.padding(horizontal = 9.dp, vertical = 6.dp), color = White, fontSize = 12.sp)
     }
 }

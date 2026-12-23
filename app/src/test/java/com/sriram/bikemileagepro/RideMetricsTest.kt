@@ -21,10 +21,10 @@ class RideMetricsTest {
         assertEquals("2026-12-04", asciiTripDate("2026-12-04"))
     }
 
-    @Test fun idleUsesSpeedOrSmallMovementAfterGapAndCapsOutages() {
+    @Test fun idleRequiresContinuousEvidence() {
         assertEquals(5000L, confirmedIdleMillis(5000, 1.0, 0.0))
-        assertEquals(17000L, confirmedIdleMillis(17000, 20.0, 5.0))
-        assertEquals(600000L, confirmedIdleMillis(900000, 1.0, 0.0))
+        assertEquals(0L, confirmedIdleMillis(17000, 20.0, 5.0))
+        assertEquals(0L, confirmedIdleMillis(900000, 1.0, 0.0))
         assertEquals(0L, confirmedIdleMillis(15000, 20.0, 5.0))
         assertEquals(0L, confirmedIdleMillis(17000, 30.0, 5.0))
         assertEquals(0L, confirmedIdleMillis(5000, 30.0, null))

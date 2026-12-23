@@ -37,10 +37,7 @@ internal data class WeeklyRides(val current: WeekTotals = WeekTotals(), val prev
 /** Accepts a confirmed GPS interval from one uninterrupted ride segment. */
 internal fun confirmedIdleMillis(elapsedMillis: Long, movedMeters: Double, speedKmh: Double?): Long {
     if (elapsedMillis <= 0 || !movedMeters.isFinite() || movedMeters < 0.0) return 0
-    val elapsedSeconds = elapsedMillis / 1000.0
-    val speed = speedKmh?.takeIf { it.isFinite() && it >= 0.0 } ?: (movedMeters / elapsedSeconds * 3.6)
-    val stationary = speed < 2.0 || (elapsedMillis > 15_000 && movedMeters < 30.0)
-    return if (stationary) elapsedMillis.coerceAtMost(600_000) else 0
+    return if (fixStep(elapsedMillis, movedMeters, speedKmh?.div(3.6)) == FixStep.IDLE) elapsedMillis else 0L
 }
 
 internal enum class ElevationSource { PRESSURE, GPS }

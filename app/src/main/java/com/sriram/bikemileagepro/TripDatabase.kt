@@ -20,7 +20,9 @@ data class TripRecord(
     val startLat: Double?, val startLon: Double?, val endLat: Double?, val endLon: Double?,
     val startPlace: String, val endPlace: String, val route: String, val fuelUsedLitres: Double?,
     val idleSeconds: Long? = null, val ascentMeters: Double? = null, val descentMeters: Double? = null,
-    val activeSeconds: Long? = null
+    val activeSeconds: Long? = null, val stops: List<RideStop> = emptyList(),
+    val quality: String = "LEGACY", val movingMs: Long = 0, val pausedMs: Long = 0,
+    val unknownMs: Long = 0, val totalMs: Long = 0
 )
 
 data class NewTrip(
@@ -29,7 +31,9 @@ data class NewTrip(
     val startLat: Double?, val startLon: Double?, val endLat: Double?, val endLon: Double?,
     val route: String,
     val idleSeconds: Long? = null, val ascentMeters: Double? = null, val descentMeters: Double? = null,
-    val activeSeconds: Long? = null
+    val activeSeconds: Long? = null, val stops: List<RideStop> = emptyList(),
+    val quality: String = "LEGACY", val movingMs: Long = 0, val pausedMs: Long = 0,
+    val unknownMs: Long = 0, val totalMs: Long = 0
 )
 
 data class FuelRecord(
@@ -42,9 +46,10 @@ data class FuelRecord(
  * duplicate-save protection), start/end coordinates, place names, route, actual fuel used,
  * and the active_points table that backs crash-safe route recording.
  * Schema v4 adds ride measurements and an index for per-vehicle weekly summaries.
+ * Schema v6 adds coverage, timing and point metadata without rewriting historic routes.
  */
 class TripDatabase(private val appContext: Context) :
-    SQLiteOpenHelper(appContext, "bike_mileage_pro.db", null, 4) {
+    SQLiteOpenHelper(appContext, "bike_mileage_pro.db", null, 6) {
 
     private companion object {
         const val VEHICLES_SQL = """CREATE TABLE IF NOT EXISTS vehicles (
@@ -64,7 +69,7 @@ class TripDatabase(private val appContext: Context) :
         const val TRIP_COLS =
             "id,COALESCE(uid,''),vehicle_id,date,distance_km,max_speed,duration_minutes," +
             "start_lat,start_lon,end_lat,end_lon,COALESCE(start_place,''),COALESCE(end_place,'')," +
-            "COALESCE(route,''),fuel_used,idle_seconds,ascent_m,descent_m,active_seconds"
+            "COALESCE(route,''),fuel_used,idle_seconds,ascent_m,descent_m,active_seconds,ride_stops,quality,moving_ms,paused_ms,unknown_ms,total_ms"
         const val TRIPS_WEEK_INDEX = "CREATE INDEX IF NOT EXISTS idx_trips_vehicle_date ON trips(vehicle_id,date)"
     }
 
@@ -86,7 +91,8 @@ class TripDatabase(private val appContext: Context) :
             idle_seconds INTEGER,
             ascent_m REAL,
             descent_m REAL,
-            active_seconds INTEGER
+            active_seconds INTEGER,
+            ride_stops TEXT NOT NULL DEFAULT ''
         )""")
         db.execSQL("""CREATE TABLE fuel (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -98,6 +104,7 @@ class TripDatabase(private val appContext: Context) :
             vehicle_id INTEGER NOT NULL DEFAULT 1
         )""")
         db.execSQL(POINTS_SQL)
+        addIntegrityColumns(db)
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_trips_uid ON trips(uid)")
         db.execSQL(TRIPS_WEEK_INDEX)
         insertVehicle(db, "My motorcycle", "", "", "", "")
@@ -153,6 +160,18 @@ class TripDatabase(private val appContext: Context) :
             }
             db.execSQL(TRIPS_WEEK_INDEX)
         }
+        if (oldVersion < 6) addIntegrityColumns(db)
+        if (oldVersion < 5) db.execSQL("ALTER TABLE trips ADD COLUMN ride_stops TEXT NOT NULL DEFAULT ''")
+    }
+
+    private fun addIntegrityColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE trips ADD COLUMN quality TEXT NOT NULL DEFAULT 'LEGACY'")
+        for (name in listOf("moving_ms", "paused_ms", "unknown_ms", "total_ms"))
+            db.execSQL("ALTER TABLE trips ADD COLUMN $name INTEGER")
+        db.execSQL("ALTER TABLE active_points ADD COLUMN boundary TEXT")
+        db.execSQL("ALTER TABLE active_points ADD COLUMN fix_ms INTEGER")
+        db.execSQL("ALTER TABLE active_points ADD COLUMN accuracy REAL")
+        db.execSQL("CREATE INDEX IF NOT EXISTS point_sequence ON active_points(uid,id)")
     }
 
     private fun insertVehicle(
@@ -215,6 +234,12 @@ class TripDatabase(private val appContext: Context) :
             t.startLat?.let { put("start_lat", it) }; t.startLon?.let { put("start_lon", it) }
             t.endLat?.let { put("end_lat", it) }; t.endLon?.let { put("end_lon", it) }
             put("route", t.route)
+            put("ride_stops", encodeRideStops(t.stops))
+            put("quality", t.quality)
+            put("moving_ms", t.movingMs)
+            put("paused_ms", t.pausedMs)
+            put("unknown_ms", t.unknownMs)
+            put("total_ms", t.totalMs)
             t.idleSeconds?.let { put("idle_seconds", it) }
             t.ascentMeters?.let { put("ascent_m", it) }
             t.descentMeters?.let { put("descent_m", it) }
@@ -231,12 +256,21 @@ class TripDatabase(private val appContext: Context) :
         ).use { c ->
             while (c.moveToNext()) {
                 fun d(i: Int): Double? = if (c.isNull(i)) null else c.getDouble(i)
+                val quality = if (c.getString(20) == "LEGACY" && (7..10).none { c.isNull(it) }) {
+                    val metres = FloatArray(1)
+                    android.location.Location.distanceBetween(
+                        c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getDouble(10), metres
+                    )
+                    if (rideQuality(c.getDouble(4), metres[0].toDouble(), false) == "INVALID")
+                        "INVALID" else "LEGACY"
+                } else c.getString(20)
                 out += TripRecord(
                     c.getLong(0), c.getString(1), c.getLong(2), c.getString(3),
                     c.getDouble(4), c.getDouble(5), c.getInt(6),
                     d(7), d(8), d(9), d(10), c.getString(11), c.getString(12), c.getString(13), d(14),
                     if (c.isNull(15)) null else c.getLong(15), d(16), d(17),
-                    if (c.isNull(18)) null else c.getLong(18)
+                    if (c.isNull(18)) null else c.getLong(18), decodeRideStops(c.getString(19)),
+                    quality, c.getLong(21), c.getLong(22), c.getLong(23), c.getLong(24)
                 )
             }
         }
@@ -291,8 +325,9 @@ class TripDatabase(private val appContext: Context) :
 
     // ---------------------------------------------------- active route recording
 
-    fun addActivePoint(uid: String, lat: Double, lon: Double) {
-        writableDatabase.insert("active_points", null, ContentValues().apply {
+    fun addActivePoint(uid: String, lat: Double, lon: Double, fixMs: Long, accuracy: Float, boundary: String? = null) {
+        writableDatabase.insertOrThrow("active_points", null, ContentValues().apply {
+            put("boundary", boundary); put("fix_ms", fixMs); put("accuracy", accuracy)
             put("uid", uid); put("lat", lat); put("lon", lon)
         })
     }
@@ -300,9 +335,32 @@ class TripDatabase(private val appContext: Context) :
     fun activePoints(uid: String): List<Pair<Double, Double>> {
         val out = mutableListOf<Pair<Double, Double>>()
         readableDatabase.rawQuery(
-            "SELECT lat,lon FROM active_points WHERE uid = ? ORDER BY id ASC", arrayOf(uid)
-        ).use { c -> while (c.moveToNext()) out += c.getDouble(0) to c.getDouble(1) }
+            "SELECT lat,lon,boundary FROM active_points WHERE uid = ? ORDER BY id ASC", arrayOf(uid)
+        ).use { c -> while (c.moveToNext()) {
+            if (!c.isNull(2) && out.isNotEmpty()) out += routeBreak
+            out += c.getDouble(0) to c.getDouble(1)
+        } }
         return out
+    }
+
+    // The first two fields remain compatible with RouteCodec. Retain the accepted
+    // fix metadata and segment boundaries when the active point table is cleared.
+    fun savedRoute(uid: String): String = buildString {
+        readableDatabase.rawQuery(
+            "SELECT lat,lon,boundary,fix_ms,accuracy FROM active_points WHERE uid=? ORDER BY id", arrayOf(uid)
+        ).use { c ->
+            var segment = 0
+            while (c.moveToNext()) {
+                if (isNotEmpty()) append(';')
+                if (!c.isNull(2)) {
+                    segment++
+                    append("NaN,NaN,").append(c.getString(2)).append(';')
+                }
+                append(c.getDouble(0)).append(',').append(c.getDouble(1))
+                if (!c.isNull(3)) append(",").append(segment).append(',').append(c.getLong(3))
+                    .append(',').append(c.getFloat(4))
+            }
+        }
     }
 
     fun clearActivePoints() {

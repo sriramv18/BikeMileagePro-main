@@ -72,19 +72,34 @@ internal fun TripMap(
     onlineMaps: Boolean,
     live: Boolean = false,
     height: Dp = 190.dp,
-    modifier: Modifier = Modifier.fillMaxWidth().height(height)
+    modifier: Modifier = Modifier.fillMaxWidth().height(height),
+    stops: List<RideStop> = emptyList(),
+    selectedStop: Int? = null
 ) {
     val validPoints = remember(points) {
-        points.filter { (lat, lon) -> lat in -90.0..90.0 && lon in -180.0..180.0 }
+        points.filter { (lat, lon) -> lat.isNaN() || lat in -90.0..90.0 && lon in -180.0..180.0 }
+            .dropWhile { it.first.isNaN() }.dropLastWhile { it.first.isNaN() }
     }
     if (validPoints.isEmpty()) {
         Box(modifier.background(Ink), contentAlignment = Alignment.Center) {
             CardLabel(if (live) "Waiting for GPS route points…" else "No route was recorded for this trip.")
         }
     } else if (onlineMaps && rememberHasInternet()) {
-        OpenStreetRoute(validPoints, live, modifier)
+        OpenStreetRoute(validPoints, live, modifier, stops, selectedStop)
     } else {
-        RouteMap(validPoints, height = height, modifier = modifier)
+        Box(modifier) {
+            RouteMap(validPoints, height = height, modifier = Modifier.matchParentSize(),
+                stops = stops, selectedStop = selectedStop)
+            Surface(
+                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
+                color = Ink, shape = RoundedCornerShape(6.dp)
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("● Start", color = Green, fontSize = 12.sp)
+                    Text(if (live) "● Current" else "● End", color = Orange, fontSize = 12.sp)
+                }
+            }
+        }
     }
 }
 
@@ -113,12 +128,15 @@ private fun ConnectivityManager.hasValidatedNetwork(): Boolean =
     getNetworkCapabilities(activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 
 @Composable
-private fun OpenStreetRoute(points: List<Pair<Double, Double>>, live: Boolean, modifier: Modifier) {
+private fun OpenStreetRoute(
+    points: List<Pair<Double, Double>>, live: Boolean, modifier: Modifier,
+    stops: List<RideStop>, selectedStop: Int?
+) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val uriHandler = LocalUriHandler.current
     val padding = with(LocalDensity.current) { 24.dp.roundToPx() }
-    val route = remember(points) { points.map { (lat, lon) -> GeoPoint(lat, lon) } }
+    val route = remember(points) { points.filter { it.first.isFinite() }.map { (lat, lon) -> GeoPoint(lat, lon) } }
     val map = remember(context, lifecycle) {
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
@@ -134,19 +152,58 @@ private fun OpenStreetRoute(points: List<Pair<Double, Double>>, live: Boolean, m
             contentDescription = "Trip route map"
         }
     }
-    val path = remember(map) {
+    val paths = remember(map) { mutableListOf<Polyline>() }
+    fun newPath(): Polyline =
         Polyline(map).apply {
             outlinePaint.color = Teal.toArgb()
             outlinePaint.strokeWidth = with(context.resources.displayMetrics) { 4f * density }
             setInfoWindow(null)
+            map.overlays.add(0, this)
+        }
+    val startMarker = remember(map) {
+        Marker(map).apply {
+            title = "Start"
+            textLabelBackgroundColor = Green.toArgb()
+            textLabelForegroundColor = AccentInk.toArgb()
+            textLabelFontSize = padding / 2
+            setTextIcon("Start")
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_TOP)
+            setInfoWindow(null)
             map.overlays.add(this)
         }
     }
-    val marker = remember(map) {
+    val endMarker = remember(map, live) {
         Marker(map).apply {
+            title = if (live) "Current" else "End"
+            textLabelBackgroundColor = Orange.toArgb()
+            textLabelForegroundColor = AccentInk.toArgb()
+            textLabelFontSize = padding / 2
+            setTextIcon(title)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
             setInfoWindow(null)
             map.overlays.add(this)
+        }
+    }
+    val stopMarkers = remember(map, stops, selectedStop, padding) {
+        stops.mapIndexed { index, stop ->
+            Marker(map).apply {
+                position = GeoPoint(stop.latitude, stop.longitude)
+                title = "Stop ${index + 1}"
+                textLabelBackgroundColor = (if (index == selectedStop) Teal else White).toArgb()
+                textLabelForegroundColor = AccentInk.toArgb()
+                textLabelFontSize = padding / 2
+                setTextIcon("${index + 1}")
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                setInfoWindow(null)
+            }
+        }
+    }
+    DisposableEffect(map, stopMarkers) {
+        map.overlays.addAll(stopMarkers)
+        map.invalidate()
+        onDispose {
+            map.overlays.removeAll(stopMarkers.toSet())
+            map.invalidate()
         }
     }
     var laidOut by remember(map) { mutableStateOf(map.isLayoutOccurred) }
@@ -172,14 +229,23 @@ private fun OpenStreetRoute(points: List<Pair<Double, Double>>, live: Boolean, m
         }
     }
 
-    LaunchedEffect(map, route) {
-        path.setPoints(route)
-        marker.position = route.last()
+    LaunchedEffect(map, points) {
+        paths.forEach { map.overlays.remove(it) }
+        paths.clear()
+        var segment = mutableListOf<GeoPoint>()
+        fun flush() {
+            if (segment.size > 1) paths.add(newPath().apply { setPoints(segment) })
+            segment = mutableListOf()
+        }
+        points.forEach { (lat, lon) -> if (lat.isNaN()) flush() else segment.add(GeoPoint(lat, lon)) }
+        flush()
+        startMarker.position = route.first()
+        endMarker.position = route.last()
         map.invalidate()
     }
-    LaunchedEffect(map, laidOut, recenter) {
+    LaunchedEffect(map, laidOut, recenter, if (live) null else route) {
         if (laidOut && !live) {
-            val bounds = BoundingBox.fromGeoPointsSafe(route)
+            val bounds = BoundingBox.fromGeoPointsSafe(route + stops.map { GeoPoint(it.latitude, it.longitude) })
             if (bounds.latitudeSpan > 0.00001 || bounds.longitudeSpanWithDateLine > 0.00001) {
                 map.zoomToBoundingBox(bounds, false, padding, 17.0, null)
             } else {
@@ -187,6 +253,10 @@ private fun OpenStreetRoute(points: List<Pair<Double, Double>>, live: Boolean, m
                 map.controller.setCenter(route.last())
             }
         }
+    }
+    LaunchedEffect(map, laidOut, selectedStop, stops) {
+        val stop = selectedStop?.let(stops::getOrNull)
+        if (laidOut && stop != null) map.controller.animateTo(GeoPoint(stop.latitude, stop.longitude))
     }
     LaunchedEffect(map, laidOut, route, live, follow, recenter) {
         if (laidOut && live && follow) map.controller.setCenter(route.last())

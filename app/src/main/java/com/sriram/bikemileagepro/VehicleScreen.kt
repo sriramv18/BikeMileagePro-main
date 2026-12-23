@@ -126,7 +126,6 @@ internal fun VehicleScreen(
                 )
             }
         }
-        item { BluetoothCard(env) }
         item { BikePhotoCard(selected.name) }
     }
 
@@ -192,50 +191,4 @@ private fun AddVehicleDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = Muted) } }
     )
-}
-
-@Composable
-private fun BluetoothCard(env: Env) {
-    val ui = env.ui
-
-    val connected = ui.obdState == ObdState.ECU_READY || ui.obdState == ObdState.ADAPTER_READY
-    val busy = ui.obdState == ObdState.CONNECTING || ui.obdState == ObdState.DISCOVERING
-
-    var showDevices by remember { mutableStateOf(false) }
-    ScreenCard {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    CardLabel("OBD adapter")
-                    Text(
-                        ui.connectedName.ifBlank { if (busy) "Connecting…" else "Not connected" },
-                        color = White, fontWeight = FontWeight.SemiBold
-                    )
-                }
-                if (connected || busy) {
-                    OutlinedButton(onClick = { env.actions.disconnectBle() }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                        Text("Disconnect", color = Red, fontSize = 11.sp)
-                    }
-                } else {
-                    Button(onClick = { showDevices = true; env.actions.scanBle() }, enabled = !ui.scanning) {
-                        Text(if (ui.scanning) "Scanning…" else "Connect")
-                    }
-                }
-            }
-            if (connected || busy || ui.obdState == ObdState.ERROR) CardLabel(ui.obdMessage)
-            if (showDevices && !connected) {
-                CardLabel(ui.scanMessage)
-                ui.scanResults.forEach { device ->
-                    TextButton(onClick = { env.actions.connectBle(device) }, enabled = !busy) { Text(device.name) }
-                }
-                val paired = remember(ui.scanMessage, ui.scanning) { env.actions.pairedClassicDevices() }
-                if (paired.isNotEmpty()) {
-                    CardLabel("Paired Classic adapters")
-                    paired.forEach { device ->
-                        TextButton(onClick = { env.actions.connectBle(device) }, enabled = !busy) { Text(device.name) }
-                    }
-                }
-            }
-        }
-    }
 }
