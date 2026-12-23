@@ -148,7 +148,7 @@ internal fun RouteMap(
     stops: List<RideStop> = emptyList(), selectedStop: Int? = null
 ) {
     Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFFFFF))) {
-        if (points.isEmpty()) return@Canvas
+        if (points.none { it.first.isFinite() && it.second.isFinite() }) return@Canvas
         val allPoints = points.filter { it.first.isFinite() } + stops.map { it.latitude to it.longitude }
         val minLat = allPoints.minOf { it.first }; val maxLat = allPoints.maxOf { it.first }
         val minLon = allPoints.minOf { it.second }; val maxLon = allPoints.maxOf { it.second }
@@ -172,8 +172,8 @@ internal fun RouteMap(
             }
             drawPath(path, Teal, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
-        drawCircle(Green, radius = 7.dp.toPx(), center = pt(points.first()))
-        drawCircle(Orange, radius = 7.dp.toPx(), center = pt(points.last()))
+        drawCircle(Green, radius = 7.dp.toPx(), center = pt(points.first { it.first.isFinite() && it.second.isFinite() }))
+        drawCircle(Orange, radius = 7.dp.toPx(), center = pt(points.last { it.first.isFinite() && it.second.isFinite() }))
         if (stops.isNotEmpty()) {
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = AccentInk.toArgb()
