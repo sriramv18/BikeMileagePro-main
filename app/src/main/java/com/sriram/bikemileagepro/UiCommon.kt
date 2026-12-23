@@ -34,15 +34,16 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 
-internal val Ink = Color(0xFFF3FAF7)
-internal val Panel = Color(0xFFE6F4EE)
-internal val Panel2 = Color(0xFFE6F4EE)
-internal val Teal = Color(0xFF0F5E4E)
-internal val Muted = Color(0xFF5B6B66)
-internal val White = Color(0xFF1F2A27)
-internal val Orange = Color(0xFF926000)
-internal val Green = Color(0xFF0F5E4E)
-internal val Red = Color(0xFFB42332)
+internal var darkAppearance by mutableStateOf(false)
+internal val Ink: Color get() = if (darkAppearance) Color(0xFF071321) else Color(0xFFF3FAF7)
+internal val Panel: Color get() = if (darkAppearance) Color(0xFF10243A) else Color(0xFFE6F4EE)
+internal val Panel2: Color get() = if (darkAppearance) Color(0xFF132C45) else Color(0xFFE6F4EE)
+internal val Teal: Color get() = if (darkAppearance) Color(0xFF0788F5) else Color(0xFF0F5E4E)
+internal val Muted: Color get() = if (darkAppearance) Color(0xFFA0B3C8) else Color(0xFF5B6B66)
+internal val White: Color get() = if (darkAppearance) Color(0xFFF5F8FF) else Color(0xFF1F2A27)
+internal val Orange: Color get() = if (darkAppearance) Color(0xFFFFB84D) else Color(0xFF926000)
+internal val Green: Color get() = if (darkAppearance) Color(0xFF00D982) else Color(0xFF0F5E4E)
+internal val Red: Color get() = if (darkAppearance) Color(0xFFFF536B) else Color(0xFFB42332)
 @OptIn(ExperimentalTextApi::class)
 internal val AppFont = FontFamily(
     listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
@@ -131,11 +132,11 @@ internal fun DarkField(label: String, value: String, onValue: (String) -> Unit, 
             value = value, onValueChange = onValue, modifier = Modifier.fillMaxWidth(),
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Teal, unfocusedBorderColor = Color(0xFFC9E3D9),
+                focusedBorderColor = Teal, unfocusedBorderColor = CardBorder,
                 focusedTextColor = White, unfocusedTextColor = White,
                 cursorColor = Teal, focusedLabelColor = Teal,
-                unfocusedContainerColor = Color(0xFFFFFFFF),
-                focusedContainerColor = Color(0xFFFFFFFF)
+                unfocusedContainerColor = NavigationPanel,
+                focusedContainerColor = NavigationPanel
             )
         )
     }
@@ -147,7 +148,7 @@ internal fun RouteMap(
     points: List<Pair<Double, Double>>, modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 190.dp,
     stops: List<RideStop> = emptyList(), selectedStop: Int? = null
 ) {
-    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFFFFF))) {
+    Canvas(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)).background(NavigationPanel)) {
         if (points.none { it.first.isFinite() && it.second.isFinite() }) return@Canvas
         val allPoints = points.filter { it.first.isFinite() } + stops.map { it.latitude to it.longitude }
         val minLat = allPoints.minOf { it.first }; val maxLat = allPoints.maxOf { it.first }
