@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -16,9 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal val ScreenPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)
-internal val CardBorder = White.copy(alpha = 0.08f)
-internal val AccentInk = Color(0xFF06121F)
-internal val NavigationPanel = Color(0xFF102236)
+internal val CardBorder = White.copy(alpha = 0.14f)
+internal val AccentInk = Color(0xFFFFFFFF)
+internal val NavigationPanel = Color(0xFFEAF7EF)
 internal val ScreenCardShape = RoundedCornerShape(20.dp)
 
 @Composable
@@ -97,7 +98,7 @@ internal fun MileageBars(buckets: List<ChartBucket>, average: Double?) {
                 Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.BottomCenter) {
                     Box(
                         Modifier.fillMaxWidth().height((84 * (bucket.value / ceiling).coerceIn(0.03, 1.0)).dp)
-                            .background(tint, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
+                            .background(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.35f))), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
                     )
                 }
                 Text(bucket.label, color = Muted, fontSize = 9.sp, maxLines = 1)
