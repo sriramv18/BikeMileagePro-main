@@ -92,33 +92,6 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private var previous: Location? = null
     private var listening = false
     private var segmentStartedNanos = 0L
-    private var rejectedCandidate: Location? = null
-    private var rideWakeLock: android.os.PowerManager.WakeLock? = null
-    private val gpsDiagnostics by lazy { getSharedPreferences("gps_diagnostics", MODE_PRIVATE) }
-    private fun countGps(key: String) {
-        gpsDiagnostics.edit().putLong(key, gpsDiagnostics.getLong(key, 0L) + 1L).apply()
-    }
-    private fun keepCpuAwake() {
-        runCatching {
-            val lock = rideWakeLock ?: (getSystemService(POWER_SERVICE) as android.os.PowerManager)
-                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "$packageName:ride").apply {
-                    setReferenceCounted(false)
-                    rideWakeLock = this
-                }
-            if (!lock.isHeld) lock.acquire(15 * 60_000L)
-        }
-    }
-    private fun releaseRideWakeLock() {
-        rideWakeLock?.let { if (it.isHeld) it.release() }
-    }
-    private val renewRideWakeLock = object : Runnable {
-        override fun run() {
-            if (!listening) return
-            releaseRideWakeLock()
-            keepCpuAwake()
-            handler.postDelayed(this, 5 * 60_000L)
-        }
-    }
     private val elevation = ElevationTracker()
     private val sensorManager by lazy { getSystemService(SensorManager::class.java) }
     private var pressureListening = false
@@ -148,6 +121,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private val departureFixes = mutableListOf<Location>()
     private var lastStationaryFix: Location? = null
     private val stationary = SustainedGpsCondition(10_000L)
+    // Temporary diagnostic build: retain idle detection but require manual trip stop.
+    private val idleAutoStopEnabled = false
     private val autoStopIdleMs = 600_000L
     private var armedAtNanos = 0L
     private var stationaryAnchor: Location? = null
@@ -157,8 +132,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         if (current.state == TripState.RUNNING) store.save(recordStop(current).copy(interrupted = true, speedKmh = 0.0), true)
         resetAutoStop()
         previous = null
-        rejectedCandidate = null
-        countGps("coverage_timeout")
+        segmentStartedNanos = SystemClock.elapsedRealtimeNanos()
         gpsSignalMissing = true
         refreshNotification(store.load())
         ping()
@@ -284,7 +258,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         }
         val elapsed = stationary.update(location.elapsedRealtimeNanos / 1_000_000L, true)
         stationaryMillis = elapsed
-        gpsStopRemainingMs = if (armedVehicleId == trip.vehicleId)
+        gpsStopRemainingMs = if (idleAutoStopEnabled && armedVehicleId == trip.vehicleId)
             (autoStopIdleMs - elapsed).coerceAtLeast(0L) else null
         return
     }
@@ -633,9 +607,6 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper()
             )
             listening = true
-            rejectedCandidate = null
-            keepCpuAwake()
-            handler.postDelayed(renewRideWakeLock, 5 * 60_000L)
             handler.postDelayed(gpsAutoFixTimeout, GPS_IDLE_GAP_MS)
             val manager = sensorManager
             pressureListening = if (manager == null) false else runCatching {
@@ -651,9 +622,6 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     }
 
     private fun stopListening() {
-        handler.removeCallbacks(renewRideWakeLock)
-        releaseRideWakeLock()
-        rejectedCandidate = null
         handler.removeCallbacks(gpsAutoFixTimeout)
         resetAutoStop()
         gpsSignalMissing = false
@@ -698,41 +666,25 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         // Ignore cached fixes from before this segment and poor GPS fixes.
         if (location.elapsedRealtimeNanos < segmentStartedNanos ||
             location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0 ||
-            !location.hasAccuracy() || location.accuracy !in 0f..35f) { countGps("invalid_fix"); return }
+            !location.hasAccuracy() || location.accuracy !in 0f..35f) return
         val old = previous
         val dt = old?.let { (location.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1_000_000L }
         val speedMps = if (location.hasSpeed()) location.speed.toDouble() else null
         val metres = old?.distanceTo(location)?.toDouble() ?: 0.0
-        var step = if (dt != null && dt in 1L until COVERAGE_LIMIT_MS && speedMps == null &&
+        val step = if (dt != null && dt in 1L until COVERAGE_LIMIT_MS && speedMps == null &&
             location.accuracy <= 20f && metres <= 10.0 &&
             (stationaryAnchor?.distanceTo(location) ?: metres.toFloat()) <= 10f) FixStep.IDLE
             else fixStep(dt, metres, speedMps)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             android.util.Log.d("RideGPS", "step=$step dt=$dt accuracy=${location.accuracy} fix=${location.time}")
         }
-        if (step == FixStep.REJECT) {
-            countGps("rejected_fix")
-            if (dt == null || dt <= 0 || (speedMps != null && speedMps !in 0.0..70.0)) return
-            val candidate = rejectedCandidate
-            val candidateDt = candidate?.let { (location.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1_000_000L }
-            val candidateStep = candidate?.let { fixStep(candidateDt, it.distanceTo(location).toDouble(), speedMps) }
-            if (candidateStep == FixStep.MOVE || candidateStep == FixStep.HOLD || candidateStep == FixStep.IDLE) {
-                step = FixStep.ANCHOR
-                countGps("anchor_recovery")
-            } else {
-                rejectedCandidate = Location(location)
-                return
-            }
-        }
-        rejectedCandidate = null
-        countGps("accepted_fix")
+        if (step == FixStep.REJECT) return
         if (step == FixStep.ANCHOR) {
             if (old != null || trip.startLat != null) {
                 trip = recordStop(trip).copy(interrupted = true)
                 resetAutoStop()
             }
             elevation.resetSegment()
-            countGps("route_anchor")
         }
         observeStationaryFix(location, trip)
         trip = store.load().copy(interrupted = trip.interrupted)
@@ -767,7 +719,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             routeAnchor = location
         }
         store.save(updated, sync = true)
-        if (gpsStopRemainingMs == 0L && stationaryMillis >= autoStopIdleMs &&
+        if (idleAutoStopEnabled && gpsStopRemainingMs == 0L && stationaryMillis >= autoStopIdleMs &&
             armedVehicleId == updated.vehicleId) {
             finishRide()
             return
