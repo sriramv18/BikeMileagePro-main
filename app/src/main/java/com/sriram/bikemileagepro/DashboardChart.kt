@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -122,6 +123,13 @@ internal fun DashboardChart(
                     moveTo(points.first().x, points.first().y)
                     points.drop(1).forEach { lineTo(it.x, it.y) }
                 }
+                val area = Path().apply {
+                    moveTo(points.first().x, bottom)
+                    points.forEach { lineTo(it.x, it.y) }
+                    lineTo(points.last().x, bottom)
+                    close()
+                }
+                drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.32f), color.copy(alpha = 0.02f)), startY = top, endY = bottom))
                 drawPath(path, color, style = Stroke(width = 2.5.dp.toPx()))
                 points.forEachIndexed { index, point -> drawCircle(color, if (index == selected) 5.dp.toPx() else 3.dp.toPx(), point) }
             } else {
@@ -129,7 +137,7 @@ internal fun DashboardChart(
                 points.forEachIndexed { index, point ->
                     if (buckets[index].value > 0) {
                         val height = (bottom - point.y).coerceAtLeast(2.dp.toPx())
-                        drawRoundRect(color.copy(alpha = if (index == selected) 1f else 0.83f),
+                        drawRoundRect(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.35f)), startY = bottom - height, endY = bottom),
                             Offset(point.x - width / 2, bottom - height), Size(width, height),
                             CornerRadius(3.dp.toPx()))
                     }
