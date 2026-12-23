@@ -548,7 +548,7 @@ private fun TopHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val showBack = screen in listOf(Screen.SETTINGS, Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP)
+        val showBack = screen in listOf(Screen.SETTINGS, Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP, Screen.ANALYTICS)
         if (showBack) {
             HeaderIcon(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         }
