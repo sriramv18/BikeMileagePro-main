@@ -97,25 +97,13 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
     val dateFormat = remember { DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.US).withResolverStyle(ResolverStyle.STRICT) }
     var date by rememberSaveable(vehicle.id) { mutableStateOf(LocalDateTime.now().format(dateFormat)) }
     var odo by rememberSaveable(vehicle.id) { mutableStateOf("") }
-    var autoOdo by remember(vehicle.id) { mutableStateOf<String?>(null) }
     var litres by rememberSaveable(vehicle.id) { mutableStateOf("") }
     var amount by rememberSaveable(vehicle.id) { mutableStateOf("") }
     var price by rememberSaveable(vehicle.id) { mutableStateOf("") }
     var fullTank by rememberSaveable(vehicle.id) { mutableStateOf(true) }
     var active by rememberSaveable(vehicle.id) { mutableStateOf(FuelField.ODOMETER) }
     var error by remember(vehicle.id) { mutableStateOf<String?>(null) }
-    val prefs = remember { env.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
-    var autoRead by remember { mutableStateOf(prefs.getBoolean("fuel_auto_read", false)) }
     val previousOdo = fuels.lastOrNull()?.odometerKm
-    val readings = env.ui.obdReadings.takeIf { env.ui.obdVehicleId == vehicle.id } ?: ObdReadings()
-    val obdOdo = readings.odometerKm
-
-    LaunchedEffect(vehicle.id, autoRead, obdOdo) {
-        if (autoRead && (odo.isBlank() || odo == autoOdo)) {
-            autoOdo = obdOdo?.takeIf { previousOdo == null || it > previousOdo }?.let { fmt(it, 1) }
-            odo = autoOdo.orEmpty()
-        }
-    }
 
     val distance = decimal(odo)
     val paid = decimal(amount)
@@ -164,7 +152,7 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
                                         else -> before + key
                                     }
                                     when (active) {
-                                        FuelField.ODOMETER -> { odo = edited; autoOdo = null }
+                                        FuelField.ODOMETER -> odo = edited
                                         FuelField.AMOUNT -> amount = edited
                                         FuelField.PRICE -> price = edited
                                         FuelField.LITRES -> litres = edited
@@ -217,25 +205,6 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
                 DarkField("Date and time (yyyy-MM-dd HH:mm)", date, { date = it })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = fullTank, onClick = { fullTank = !fullTank }, label = { Text("Full tank") })
-                    FilterChip(
-                        selected = autoRead,
-                        onClick = {
-                            autoRead = !autoRead
-                            prefs.edit().putBoolean("fuel_auto_read", autoRead).apply()
-                        },
-                        label = { Text("Bluetooth OBD") }
-                    )
-                }
-                if (autoRead) {
-                    val details = listOfNotNull(
-                        obdOdo?.let { "Odometer ${fmt(it)} km" },
-                        readings.fuelLevelPercent?.let { "Tank level ${fmt(it)}%" },
-                        readings.fuelRateLitresPerHour?.let { "Fuel rate ${fmt(it, 2)} L/h" }
-                    )
-                    CardLabel(details.joinToString(" · ").ifBlank { "No supported Bluetooth readings for this vehicle." })
-                    if (env.ui.obdVehicleId == vehicle.id && env.ui.obdState in listOf(ObdState.ADAPTER_READY, ObdState.ECU_READY)) {
-                        TextButton(onClick = env.actions::refreshObdReadings) { Text("Refresh Bluetooth readings") }
-                    }
                 }
                 if (preview == null) CardLabel(
                     if (fullTank) "Mileage needs two full-tank logs with increasing odometer readings."
