@@ -141,7 +141,7 @@ internal fun TripsScreen(
             val m = tripMileage[trip.id]
             Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().clickable { onOpenTrip(trip.id) }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF1A3A45)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFD7EEE2)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Route, tint = Teal, contentDescription = null)
                     }
                     Spacer(Modifier.width(12.dp))
