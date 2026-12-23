@@ -31,7 +31,7 @@ private enum class MileageChartSource(val label: String) { TRIPS("Per trip"), FI
 internal fun DashboardScreen(
     context: Context, fuels: List<FuelRecord>, trips: List<TripRecord>,
     intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, activeTrip: ActiveTrip?,
-    vehicleName: String, onTrips: () -> Unit, onFuel: () -> Unit, onVehicle: () -> Unit
+    vehicleName: String, onTrips: () -> Unit, onFuel: () -> Unit, onVehicle: () -> Unit, onAnalytics: () -> Unit
 ) {
     val prefs = remember { context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
     var period by remember { mutableStateOf(Period.entries.firstOrNull { it.name == prefs.getString("chart_period", "DAY") } ?: Period.DAY) }
@@ -95,7 +95,10 @@ internal fun DashboardScreen(
             OutlinedButton(onClick = onFuel, modifier = Modifier.weight(1f)) { Text("Add fuel") }
             OutlinedButton(onClick = onVehicle, modifier = Modifier.weight(1f)) { Text("Vehicle") }
         }
-        Text("Ride analytics", color = White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Ride analytics", Modifier.weight(1f), color = White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            TextButton(onClick = onAnalytics) { Text("View all") }
+        }
         FlowRow(
             Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(12.dp)).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
