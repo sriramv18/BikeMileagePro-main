@@ -13,11 +13,11 @@ class MileageChartView(context: Context) : View(context) {
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD7EEE2.toInt(); strokeWidth = 1.5f }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF007A55.toInt(); strokeWidth = 5f; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+        color = 0xFF0F5E4E.toInt(); strokeWidth = 5f; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
     }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF007A55.toInt(); style = Paint.Style.FILL }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF47685B.toInt(); textSize = 27f }
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x22007A55; style = Paint.Style.FILL }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0F5E4E.toInt(); style = Paint.Style.FILL }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5B6B66.toInt(); textSize = 27f }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x220F5E4E; style = Paint.Style.FILL }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
