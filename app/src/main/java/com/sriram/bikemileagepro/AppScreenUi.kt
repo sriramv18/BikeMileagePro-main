@@ -17,14 +17,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 internal val ScreenPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)
-internal val CardBorder = Color(0xFFC9E3D9)
+internal val CardBorder: Color get() = if (darkAppearance) Color(0xFF203C58) else Color(0xFFC9E3D9)
 internal val AccentInk = Color(0xFFFFFFFF)
-internal val NavigationPanel = Color(0xFFFFFFFF)
+internal val NavigationPanel: Color get() = if (darkAppearance) Color(0xFF091827) else Color(0xFFFFFFFF)
+internal val CardGradient: Brush get() = Brush.linearGradient(if (darkAppearance) listOf(Color(0xFF18334F), Color(0xFF091827)) else listOf(Color(0xFFF4FCF8), Color(0xFFDCEFE6)))
+internal val BackgroundGradient: Brush get() = Brush.verticalGradient(if (darkAppearance) listOf(Color(0xFF10243D), Color(0xFF040C18)) else listOf(Color(0xFFFFFFFF), Color(0xFFE4F5ED)))
+internal val PrimaryGradient: Brush get() = Brush.horizontalGradient(if (darkAppearance) listOf(Color(0xFF0049B8), Color(0xFF009DFF)) else listOf(Color(0xFF003D30), Color(0xFF009B70)))
+internal val SpendAccent: Color get() = if (darkAppearance) Red else Color(0xFFE0A526)
 internal val ScreenCardShape = RoundedCornerShape(20.dp)
 
 @Composable
 internal fun ScreenCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(modifier.fillMaxWidth(), shape = ScreenCardShape, color = Panel, border = BorderStroke(1.dp, CardBorder), content = content)
+    Surface(modifier.fillMaxWidth(), shape = ScreenCardShape, color = Panel, border = BorderStroke(1.dp, CardBorder)) {
+        Box(Modifier.background(CardGradient)) { content() }
+    }
 }
 
 @Composable

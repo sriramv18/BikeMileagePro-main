@@ -44,8 +44,8 @@ internal fun DashboardScreen(
     val (accent, icon) = when (metric) {
         ChartMetric.MILEAGE -> Green to Icons.Default.Speed
         ChartMetric.DISTANCE -> Teal to Icons.Default.Route
-        ChartMetric.SPEND -> Color(0xFFE0A526) to Icons.Default.LocalGasStation
-        ChartMetric.TRIPS -> Color(0xFF5FA88F) to Icons.Default.Eco
+        ChartMetric.SPEND -> SpendAccent to Icons.Default.LocalGasStation
+        ChartMetric.TRIPS -> (if (darkAppearance) Green else Color(0xFF5FA88F)) to Icons.Default.Eco
     }
     val today = LocalDate.now().toString()
     val month = YearMonth.now()
@@ -225,7 +225,7 @@ internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord
         ScreenSegments(Period.entries, period, { it.label }) { period = it }
         AnalyticsPanel("Mileage trend · full tank", mileage, ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
         AnalyticsPanel("Distance travelled", distance, ChartMetric.DISTANCE, ChartDisplay.BAR, Teal)
-        AnalyticsPanel("Fuel expenditure", spend, ChartMetric.SPEND, ChartDisplay.BAR, Color(0xFFE0A526))
+        AnalyticsPanel("Fuel expenditure", spend, ChartMetric.SPEND, ChartDisplay.BAR, SpendAccent)
         ScreenCard {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Fuel spend per recorded km", color = White, fontWeight = FontWeight.Bold)
