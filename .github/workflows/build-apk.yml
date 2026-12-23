@@ -36,7 +36,8 @@ jobs:
             "app/src/main/java/com/sriram/bikemileagepro/MainActivity.kt"
             "app/src/main/java/com/sriram/bikemileagepro/RideTrackingService.kt"
             "app/src/main/java/com/sriram/bikemileagepro/ActiveTripStore.kt"
-            "app/src/main/java/com/sriram/bikemileagepro/ElmBleConnection.kt"
+            "app/src/main/java/com/sriram/bikemileagepro/GpsRideDetection.kt"
+            "app/src/main/java/com/sriram/bikemileagepro/RideIntegrity.kt"
           )
           for file in "${required_files[@]}"; do
             if [[ ! -f "$file" ]]; then
