@@ -464,7 +464,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
         Screen.VEHICLE to Icons.Default.TwoWheeler,
         Screen.TRIPS to Icons.Default.Route,
         Screen.FUEL to Icons.Default.LocalGasStation,
-        Screen.SETTINGS to Icons.Default.Settings
+        Screen.SETTINGS to Icons.Default.SettingsIcon
     )
     Surface(color = NavigationPanel, border = BorderStroke(1.dp, CardBorder)) {
         Box(
