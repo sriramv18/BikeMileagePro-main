@@ -335,7 +335,7 @@ private fun MileageTheme(content: @Composable () -> Unit) {
 
 private enum class Screen(val label: String) {
     HOME("Dashboard"), VEHICLE("Vehicle"), TRIPS("Trips"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel"),
-    TRIP_DETAILS("Trip details"), TRIP_MAP("Trip map")
+    TRIP_DETAILS("Trip details"), TRIP_MAP("Trip map"), ANALYTICS("Ride analytics")
 
 }
 
@@ -388,7 +388,7 @@ private fun MileageApp(env: Env) {
     }
     BackHandler(enabled = selected != Screen.HOME, onBack = closeScreen)
 
-    val fullScreen = selected in listOf(Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP)
+    val fullScreen = selected in listOf(Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP, Screen.ANALYTICS)
     Scaffold(
         containerColor = Ink,
         contentWindowInsets = if (fullScreen) WindowInsets.safeDrawing
@@ -425,8 +425,9 @@ private fun MileageApp(env: Env) {
                         env.context, fuels, trips, intervals, tripMileage,
                         activeTrip = ui.live.takeIf { it.state != TripState.IDLE && it.vehicleId == vehicle.id },
                         vehicleName = vehicle.name, onTrips = { selected = Screen.TRIPS },
-                        onFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }, onVehicle = { selected = Screen.VEHICLE }
+                        onFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }, onVehicle = { selected = Screen.VEHICLE }, onAnalytics = { selected = Screen.ANALYTICS }
                     )
+                    Screen.ANALYTICS -> RideAnalyticsScreen(fuels, trips, intervals)
                     Screen.VEHICLE -> VehicleScreen(
                         appEnv, vehicles, vehicle, details, overall, fuels, onSelect = { vehicleId = it }
                     )
