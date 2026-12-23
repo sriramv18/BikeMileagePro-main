@@ -48,6 +48,13 @@ internal fun TripsScreen(
     }
 
 
+    var historyFilter by remember(vehicle.id) { mutableStateOf("All trips") }
+    val today = java.time.LocalDate.now()
+    val filteredTrips = trips.filter { trip -> when (historyFilter) {
+        "Today" -> trip.date.take(10) == today.toString()
+        "This month" -> trip.date.startsWith(java.time.YearMonth.from(today).toString())
+        else -> true
+    } }
     val route = liveRoute(env)
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -135,13 +142,21 @@ internal fun TripsScreen(
         if (live.state != TripState.IDLE && live.stops.isNotEmpty()) item {
             RideTimeline(live.stops, live.distanceKm)
         }
-        item { CardLabel("Recent trips") }
-        if (trips.isEmpty()) item { EmptyState("No trips recorded yet", "Tap Ready to ride to record your next trip automatically.") }
-        items(trips, key = { it.id }) { trip ->
+        item {
+            Column {
+                Text("Trip history", color = White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                ScreenSegments(listOf("All trips", "Today", "This month"), historyFilter, { it }) { historyFilter = it }
+            }
+        }
+        if (filteredTrips.isEmpty()) item { EmptyState("No trips recorded yet", "Tap Ready to ride to record your next trip automatically.") }
+        items(filteredTrips, key = { it.id }) { trip ->
             val m = tripMileage[trip.id]
             Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
-                Row(Modifier.fillMaxWidth().clickable { onOpenTrip(trip.id) }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFD7EEE2)), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxWidth().clickable { onOpenTrip(trip.id) }.padding(12.dp)) {
+                val previewRoute = remember(trip.route) { RouteCodec.decode(trip.route) }
+                if (previewRoute.any { it.first.isFinite() && it.second.isFinite() }) RouteMap(previewRoute, height = 100.dp)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFE6F4EE)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Route, tint = Teal, contentDescription = null)
                     }
                     Spacer(Modifier.width(12.dp))
@@ -166,6 +181,7 @@ internal fun TripsScreen(
                 }
             }
         }
+    }
     }
 }
 
