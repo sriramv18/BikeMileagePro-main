@@ -300,10 +300,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MileageTheme(content: @Composable () -> Unit) {
-    val colors = darkColorScheme(
+    val colors = lightColorScheme(
         primary = Teal, onPrimary = AccentInk, secondary = Orange, background = Ink,
         surface = Panel, onSurface = White, onBackground = White,
-        surfaceVariant = Panel2, onSurfaceVariant = Muted
+        surfaceVariant = Panel2, onSurfaceVariant = Muted,
+        onSecondary = AccentInk, error = Red, onError = AccentInk, outline = Muted
     )
     val default = Typography()
     val typography = default.copy(
@@ -463,7 +464,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
             Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(min = 62.dp)) {
                 entries.forEach { (screen, icon) ->
                     val active = screen == selected
-                    val tint = if (active) Teal else White
+                    val tint = if (active) Teal else Muted
                     Column(
                         Modifier.weight(1f).heightIn(min = 62.dp)
                             .selectable(selected = active, role = Role.Tab, onClick = { onSelect(screen) })
@@ -471,7 +472,9 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
-                        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(25.dp))
+                        Box(Modifier.background(if (active) Panel2 else NavigationPanel, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 3.dp)) {
+                            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(25.dp))
+                        }
                         Text(screen.label, color = tint, fontSize = 11.sp, maxLines = 1,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                     }
@@ -592,7 +595,7 @@ private fun HeaderIcon(onClick: () -> Unit, icon: @Composable () -> Unit) {
 @Composable
 private fun LocationBanner(env: Env) {
     val ui = env.ui
-    Surface(color = Color(0xFF3A2A12)) {
+    Surface(color = Color(0xFFFFF1CF)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.LocationOn, contentDescription = null, tint = Orange, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
