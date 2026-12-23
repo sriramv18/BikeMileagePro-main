@@ -160,6 +160,7 @@ internal fun TripsScreen(
                 }
             }
         }
+        item { TripDistributionCard(context, filteredTrips) }
         if (filteredTrips.isEmpty()) item { EmptyState("No trips recorded yet", "Tap Ready to ride to record your next trip automatically.") }
         items(filteredTrips, key = { it.id }) { trip ->
             val m = tripMileage[trip.id]
@@ -207,6 +208,7 @@ private fun elevationLabel(ascent: Double?, descent: Double?): String? =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?, onDeleted: () -> Unit) {
+    var rideCategory by remember(trip.id) { mutableStateOf(readRideCategory(env.context, trip)) }
     var startPlace by remember(trip.id) { mutableStateOf(trip.startPlace) }
     var endPlace by remember(trip.id) { mutableStateOf(trip.endPlace) }
     var fuelText by remember(trip.id) { mutableStateOf(trip.fuelUsedLitres?.let { fmt(it, 2) } ?: "") }
@@ -259,6 +261,11 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
         }
     ) {
         CardLabel(trip.date)
+        CardLabel("Ride type")
+        ScreenSegments(listOf("City", "Highway", "Mixed", "Unclassified"), rideCategory, { it }) { category ->
+            rideCategory = category
+            env.context.getSharedPreferences("ride_categories", Context.MODE_PRIVATE).edit().putString(trip.uid, category).apply()
+        }
         if (trip.totalMs > 0) {
             CardLabel("GPS ${trip.quality} · Total ${formatDuration(trip.totalMs)}")
             CardLabel("Moving ${formatDuration(trip.movingMs)} · Paused ${formatDuration(trip.pausedMs)} · Unknown ${formatDuration(trip.unknownMs)}")
@@ -472,6 +479,58 @@ private fun FullMapPanel(
                     )
                 }
             }
+        }
+    }
+}
+
+
+private fun readRideCategory(context: Context, trip: TripRecord): String =
+    context.getSharedPreferences("ride_categories", Context.MODE_PRIVATE)
+        .getString(trip.uid, "Unclassified")?.takeIf { it in listOf("City", "Highway", "Mixed", "Unclassified") } ?: "Unclassified"
+
+@Composable
+private fun TripDistributionCard(context: Context, trips: List<TripRecord>) {
+    val categories = listOf("City", "Highway", "Mixed", "Unclassified")
+    val colors = listOf(Teal, Color(0xFF5FA88F), Color(0xFFE0A526), Color(0xFFB6C8C0))
+    val valid = trips.filter { it.distanceKm.isFinite() && it.distanceKm > 0 }
+    val distances = categories.map { category -> valid.filter { readRideCategory(context, it) == category }.sumOf { it.distanceKm } }
+    val total = distances.sum()
+    ScreenCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Trip distribution", color = White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.size(116.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        val stroke = 17.dp.toPx()
+                        val diameter = size.minDimension - stroke
+                        val top = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2)
+                        val arcSize = androidx.compose.ui.geometry.Size(diameter, diameter)
+                        if (total <= 0) drawArc(CardBorder, 0f, 360f, false, topLeft = top, size = arcSize, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                        else {
+                            var angle = -90f
+                            distances.forEachIndexed { index, km ->
+                                val sweep = (km / total * 360).toFloat()
+                                if (sweep > 0) drawArc(colors[index], angle, sweep, false, topLeft = top, size = arcSize, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                                angle += sweep
+                            }
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(fmt(total, 0), color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        CardLabel("km")
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    categories.forEachIndexed { index, category ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(colors[index]))
+                            Text(category, Modifier.weight(1f), color = White, fontSize = 11.sp)
+                            Text(if (total > 0) fmt(distances[index] / total * 100, 0) + "%" else "—", color = White, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+            CardLabel(if (total <= 0) "Record a ride to see distribution." else "Based on recorded distance and ride types selected in trip details.")
         }
     }
 }
