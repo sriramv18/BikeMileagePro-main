@@ -103,6 +103,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(241, 250, 245)
+        window.navigationBarColor = android.graphics.Color.rgb(234, 247, 239)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         TripMapConfiguration.initialize(this)
         db = TripDatabase(this)
         store = ActiveTripStore(this)
