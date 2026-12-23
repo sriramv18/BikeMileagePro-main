@@ -84,21 +84,34 @@ internal fun DashboardScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        BikePhotoCard(vehicleName)
-        ScreenMetric("Overall mileage", MileageCalc.overall(intervals, trips).takeIf { it.isFinite() && it > 0 }?.let { fmt(it) } ?: "—", unit = "km/L")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BikePhotoCard(vehicleName, compact = true)
+        Text(vehicleName, color = White, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Text("● Active vehicle", color = Teal, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        val overall = MileageCalc.overall(intervals, trips)
+        ScreenCard {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Default.LocalGasStation, null, tint = Teal, modifier = Modifier.size(36.dp))
+                Column(Modifier.weight(1f)) {
+                    CardLabel("Mileage (overall)")
+                    Text(if (overall.isFinite() && overall > 0) "${fmt(overall)} km/L" else "—", color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                }
+                if (intervals.size >= 2) changeFrom(intervals.last().kmPerL, intervals[intervals.lastIndex - 1].kmPerL, "")?.let { Text(it.first, color = it.second, fontSize = 11.sp) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ScreenMetric("Distance", fmt(trips.filter { it.distanceKm.isFinite() && it.distanceKm >= 0 }.sumOf { it.distanceKm }), Modifier.weight(1f), "km", compact = true)
-            ScreenMetric("Fuel spend", "₹" + fmt(fuels.filter { it.amount.isFinite() && it.amount >= 0 }.sumOf { it.amount }), Modifier.weight(1f), compact = true)
+            ScreenMetric("Fuel spend", "₹" + fmt(fuels.filter { it.amount.isFinite() && it.amount >= 0 }.sumOf { it.amount }, 0), Modifier.weight(1f), compact = true)
+            val average = tripMileage.values.mapNotNull { it?.kmPerL?.takeIf { v -> v.isFinite() && v > 0 } }
+            ScreenMetric("Avg trip", if (average.isEmpty()) "—" else fmt(average.average()), Modifier.weight(1f), "km/L", compact = true)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onTrips, modifier = Modifier.weight(1f)) { Text("Trips") }
-            OutlinedButton(onClick = onFuel, modifier = Modifier.weight(1f)) { Text("Add fuel") }
-            OutlinedButton(onClick = onVehicle, modifier = Modifier.weight(1f)) { Text("Vehicle") }
+        AnalyticsPanel("Ride analytics · this month", MileageCalc.mileageBuckets(intervals.filter { it.endDate.startsWith(month.toString()) }, Period.DAY), ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            DashboardAction("Trips", Icons.Default.Route, onTrips, Modifier.weight(1f))
+            DashboardAction("Add fuel", Icons.Default.LocalGasStation, onFuel, Modifier.weight(1f))
+            DashboardAction("Vehicle", Icons.Default.Speed, onVehicle, Modifier.weight(1f))
+            DashboardAction("Reports", Icons.Default.Eco, onAnalytics, Modifier.weight(1f))
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Ride analytics", Modifier.weight(1f), color = White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            TextButton(onClick = onAnalytics) { Text("View all") }
-        }
+        Text("Explore trends", color = White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         FlowRow(
             Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(12.dp)).padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -242,6 +255,16 @@ private fun AnalyticsPanel(title: String, buckets: List<ChartBucket>, metric: Ch
             val valid = buckets.filter { it.value.isFinite() && it.value >= 0 }.takeLast(7)
             if (valid.isEmpty()) CardLabel("No records for this chart yet.")
             else DashboardChart(valid, metric, display, accent)
+        }
+    }
+}
+
+@Composable
+private fun DashboardAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier) {
+    Surface(onClick = onClick, modifier = modifier, color = Panel, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, CardBorder)) {
+        Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = Teal)
+            Text(label, color = White, fontSize = 11.sp)
         }
     }
 }

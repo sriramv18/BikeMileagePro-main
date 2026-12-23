@@ -463,7 +463,8 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
         Screen.HOME to Icons.Default.Home,
         Screen.VEHICLE to Icons.Default.TwoWheeler,
         Screen.TRIPS to Icons.Default.Route,
-        Screen.FUEL to Icons.Default.LocalGasStation
+        Screen.FUEL to Icons.Default.LocalGasStation,
+        Screen.SETTINGS to Icons.Default.Settings
     )
     Surface(color = NavigationPanel, border = BorderStroke(1.dp, CardBorder)) {
         Box(
@@ -481,10 +482,10 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
-                        Box(Modifier.background(if (active) Teal else NavigationPanel, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 3.dp)) {
+                        Box(Modifier.background(if (active) Teal else NavigationPanel, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
                             Icon(icon, contentDescription = null, tint = if (active) AccentInk else tint, modifier = Modifier.size(25.dp))
                         }
-                        Text(screen.label, color = tint, fontSize = 11.sp, maxLines = 1,
+                        Text(if (screen == Screen.HOME) "Home" else screen.label, color = tint, fontSize = 11.sp, maxLines = 1,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
@@ -512,7 +513,6 @@ private fun DashboardHeader(
                 }
             }
         }
-        Text("Dashboard", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Box(Modifier.fillMaxWidth()) {
             Surface(
                 onClick = { showVehicles = true }, modifier = Modifier.fillMaxWidth(),

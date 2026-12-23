@@ -212,6 +212,14 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
             }
         }
         item {
+            ScreenCard {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Fuel trend · last 5 fills", color = White, fontWeight = FontWeight.Bold)
+                    MileageBars(MileageCalc.intervals(fuels).takeLast(5).map { ChartBucket(it.endDate.take(10).drop(5), it.kmPerL) }, overall.takeIf { it > 0 })
+                }
+            }
+        }
+        item {
             error?.let { Text(it, color = Red, fontSize = 12.sp) }
             Button(
                 onClick = {
@@ -235,7 +243,7 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
             ) {
                 Icon(Icons.Default.Check, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text("Save log", fontWeight = FontWeight.SemiBold)
+                Text("Save fuel entry", fontWeight = FontWeight.SemiBold)
             }
         }
         item {
