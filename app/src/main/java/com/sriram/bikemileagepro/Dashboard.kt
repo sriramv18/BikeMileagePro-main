@@ -193,3 +193,55 @@ private fun DashboardCountChip(text: String, color: Color = Ink.copy(alpha = 0.5
         Text(text, Modifier.padding(horizontal = 9.dp, vertical = 6.dp), color = White, fontSize = 12.sp)
     }
 }
+
+
+@Composable
+internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord>, intervals: List<FuelInterval>) {
+    var period by remember { mutableStateOf(Period.MONTH) }
+    val distance = MileageCalc.distanceBuckets(trips, period)
+    val spend = MileageCalc.spendBuckets(fuels, period)
+    val mileage = MileageCalc.mileageBuckets(intervals, period)
+    val distanceByLabel = distance.associate { it.label to it.value }
+    val cost = spend.mapNotNull { bucket ->
+        val km = distanceByLabel[bucket.label]
+        if (km != null && km.isFinite() && km > 0 && bucket.value.isFinite() && bucket.value >= 0)
+            ChartBucket(bucket.label, bucket.value / km) else null
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ScreenSegments(Period.entries, period, { it.label }) { period = it }
+        AnalyticsPanel("Mileage trend · full tank", mileage, ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
+        AnalyticsPanel("Distance travelled", distance, ChartMetric.DISTANCE, ChartDisplay.BAR, Teal)
+        AnalyticsPanel("Fuel expenditure", spend, ChartMetric.SPEND, ChartDisplay.BAR, Color(0xFFE0A526))
+        ScreenCard {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Fuel spend per recorded km", color = White, fontWeight = FontWeight.Bold)
+                CardLabel("₹/km · spending divided by recorded distance in the same period; not actual fuel consumed.")
+                MileageBars(cost.takeLast(7), null)
+            }
+        }
+        ScreenCard {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Monthly comparison", color = White, fontWeight = FontWeight.Bold)
+                val month = YearMonth.now()
+                listOf(month, month.minusMonths(1)).forEach { m ->
+                    val km = trips.filter { it.date.startsWith(m.toString()) && it.distanceKm.isFinite() && it.distanceKm >= 0 }.sumOf { it.distanceKm }
+                    val paid = fuels.filter { it.date.startsWith(m.toString()) && it.amount.isFinite() && it.amount >= 0 }.sumOf { it.amount }
+                    CardLabel("${m}: ${fmt(km)} km · ₹${fmt(paid)}")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsPanel(title: String, buckets: List<ChartBucket>, metric: ChartMetric, display: ChartDisplay, accent: Color) {
+    ScreenCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = White, fontWeight = FontWeight.Bold)
+            val valid = buckets.filter { it.value.isFinite() && it.value >= 0 }.takeLast(7)
+            if (valid.isEmpty()) CardLabel("No records for this chart yet.")
+            else DashboardChart(valid, metric, display, accent)
+        }
+    }
+}
