@@ -73,6 +73,7 @@ internal fun VehicleScreen(
                 }
             }
         }
+        item { BikePhotoCard(selected.name, onEnterModel = { showEdit = true }) }
         if (showEdit) item {
             ScreenCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
