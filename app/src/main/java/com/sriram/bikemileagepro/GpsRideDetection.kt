@@ -57,3 +57,7 @@ internal fun idleBreakdown(totalSeconds: Long?, stops: List<RideStop>): IdleBrea
     val total = maxOf(totalSeconds ?: 0L, mappedSeconds)
     return IdleBreakdown(total, total - mappedSeconds)
 }
+
+internal fun shouldAutoStopRide(enabled: Boolean, remainingMs: Long?, stationaryMs: Long,
+    thresholdMs: Long, armed: Boolean): Boolean =
+    enabled && remainingMs == 0L && stationaryMs >= thresholdMs && armed

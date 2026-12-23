@@ -719,8 +719,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             routeAnchor = location
         }
         store.save(updated, sync = true)
-        if (idleAutoStopEnabled && gpsStopRemainingMs == 0L && stationaryMillis >= autoStopIdleMs &&
-            armedVehicleId == updated.vehicleId) {
+        if (shouldAutoStopRide(idleAutoStopEnabled, gpsStopRemainingMs, stationaryMillis,
+                autoStopIdleMs, armedVehicleId == updated.vehicleId)) {
             finishRide()
             return
         }
