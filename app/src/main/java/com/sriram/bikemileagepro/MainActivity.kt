@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Home
@@ -465,7 +464,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
         Screen.VEHICLE to Icons.Default.TwoWheeler,
         Screen.TRIPS to Icons.Default.Route,
         Screen.FUEL to Icons.Default.LocalGasStation,
-        Screen.SETTINGS to Icons.Default.Settings
+        Screen.SETTINGS to Icons.Default.SettingsIcon
     )
     Surface(color = NavigationPanel, border = BorderStroke(1.dp, CardBorder)) {
         Box(
