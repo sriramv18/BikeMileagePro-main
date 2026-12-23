@@ -20,7 +20,7 @@ import java.io.IOException
 private enum class BikePhotoStatus { LOADING, FOUND, NO_MATCH, UNAVAILABLE }
 
 @Composable
-internal fun BikePhotoCard(vehicleName: String, onEnterModel: (() -> Unit)? = null) {
+internal fun BikePhotoCard(vehicleName: String, onEnterModel: (() -> Unit)? = null, compact: Boolean = false) {
     val model = vehicleName.trim().takeUnless {
         it.isBlank() || it.equals("My motorcycle", ignoreCase = true)
     }
@@ -46,10 +46,10 @@ internal fun BikePhotoCard(vehicleName: String, onEnterModel: (() -> Unit)? = nu
             Image(
                 bitmap = selectedPhoto.bitmap.asImageBitmap(),
                 contentDescription = "Reference photo for $vehicleName",
-                modifier = Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(16.dp)),
+                modifier = Modifier.fillMaxWidth().aspectRatio(if (compact) 2.8f else 1.5f).clip(RoundedCornerShape(16.dp)),
                 contentScale = ContentScale.Fit
             )
-            TextButton(onClick = { uriHandler.openUri(selectedPhoto.sourceUrl) }) {
+            TextButton(onClick = { uriHandler.openUri(selectedPhoto.sourceUrl) }, contentPadding = PaddingValues(0.dp)) {
                 Text(
                     selectedPhoto.credit.ifBlank { "Photo source and license" },
                     color = Muted, fontSize = 11.sp
