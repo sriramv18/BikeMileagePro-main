@@ -43,8 +43,8 @@ internal fun DashboardScreen(
     val (accent, icon) = when (metric) {
         ChartMetric.MILEAGE -> Green to Icons.Default.Speed
         ChartMetric.DISTANCE -> Teal to Icons.Default.Route
-        ChartMetric.SPEND -> Color(0xFFFFBE45) to Icons.Default.LocalGasStation
-        ChartMetric.TRIPS -> Color(0xFFC59AFF) to Icons.Default.Eco
+        ChartMetric.SPEND -> Color(0xFF926000) to Icons.Default.LocalGasStation
+        ChartMetric.TRIPS -> Color(0xFF397D65) to Icons.Default.Eco
     }
     val today = LocalDate.now().toString()
     val month = YearMonth.now()
