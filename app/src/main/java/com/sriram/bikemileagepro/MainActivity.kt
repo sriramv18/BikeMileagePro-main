@@ -103,8 +103,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(241, 250, 245)
-        window.navigationBarColor = android.graphics.Color.rgb(234, 247, 239)
+        window.statusBarColor = android.graphics.Color.rgb(243, 250, 247)
+        window.navigationBarColor = android.graphics.Color.rgb(255, 255, 255)
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
@@ -423,7 +423,9 @@ private fun MileageApp(env: Env) {
                 when (selected) {
                     Screen.HOME -> DashboardScreen(
                         env.context, fuels, trips, intervals, tripMileage,
-                        activeTrip = ui.live.takeIf { it.state != TripState.IDLE && it.vehicleId == vehicle.id }
+                        activeTrip = ui.live.takeIf { it.state != TripState.IDLE && it.vehicleId == vehicle.id },
+                        vehicleName = vehicle.name, onTrips = { selected = Screen.TRIPS },
+                        onFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }, onVehicle = { selected = Screen.VEHICLE }
                     )
                     Screen.VEHICLE -> VehicleScreen(
                         appEnv, vehicles, vehicle, details, overall, fuels, onSelect = { vehicleId = it }
@@ -478,8 +480,8 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
-                        Box(Modifier.background(if (active) Panel2 else NavigationPanel, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 3.dp)) {
-                            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(25.dp))
+                        Box(Modifier.background(if (active) Teal else NavigationPanel, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 3.dp)) {
+                            Icon(icon, contentDescription = null, tint = if (active) AccentInk else tint, modifier = Modifier.size(25.dp))
                         }
                         Text(screen.label, color = tint, fontSize = 11.sp, maxLines = 1,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
