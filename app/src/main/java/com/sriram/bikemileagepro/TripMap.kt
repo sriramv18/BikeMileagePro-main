@@ -145,7 +145,6 @@ private fun OpenStreetRoute(
             controller.setZoom(16.0)
             controller.setCenter(route.last())
             overlayManager.tilesOverlay.apply {
-                setColorFilter(TilesOverlay.INVERT_COLORS)
                 setLoadingBackgroundColor(Ink.toArgb())
                 setLoadingLineColor(Panel.toArgb())
             }
@@ -190,7 +189,7 @@ private fun OpenStreetRoute(
                 position = GeoPoint(stop.latitude, stop.longitude)
                 title = "Stop ${index + 1}"
                 textLabelBackgroundColor = (if (index == selectedStop) Teal else White).toArgb()
-                textLabelForegroundColor = AccentInk.toArgb()
+                textLabelForegroundColor = (if (index == selectedStop) AccentInk else Ink).toArgb()
                 textLabelFontSize = padding / 2
                 setTextIcon("${index + 1}")
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
