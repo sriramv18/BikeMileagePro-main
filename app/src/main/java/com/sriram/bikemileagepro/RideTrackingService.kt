@@ -121,6 +121,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private val departureFixes = mutableListOf<Location>()
     private var lastStationaryFix: Location? = null
     private val stationary = SustainedGpsCondition(10_000L)
+    // Temporary diagnostic build: retain idle detection but require manual trip stop.
+    private val idleAutoStopEnabled = false
     private val autoStopIdleMs = 600_000L
     private var armedAtNanos = 0L
     private var stationaryAnchor: Location? = null
@@ -256,7 +258,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         }
         val elapsed = stationary.update(location.elapsedRealtimeNanos / 1_000_000L, true)
         stationaryMillis = elapsed
-        gpsStopRemainingMs = if (armedVehicleId == trip.vehicleId)
+        gpsStopRemainingMs = if (idleAutoStopEnabled && armedVehicleId == trip.vehicleId)
             (autoStopIdleMs - elapsed).coerceAtLeast(0L) else null
         return
     }
@@ -717,7 +719,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             routeAnchor = location
         }
         store.save(updated, sync = true)
-        if (gpsStopRemainingMs == 0L && stationaryMillis >= autoStopIdleMs &&
+        if (idleAutoStopEnabled && gpsStopRemainingMs == 0L && stationaryMillis >= autoStopIdleMs &&
             armedVehicleId == updated.vehicleId) {
             finishRide()
             return
