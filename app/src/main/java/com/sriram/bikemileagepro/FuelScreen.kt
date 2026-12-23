@@ -1,6 +1,9 @@
 package com.sriram.bikemileagepro
 
-import android.content.Context
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -103,6 +106,7 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
     var fullTank by rememberSaveable(vehicle.id) { mutableStateOf(true) }
     var active by rememberSaveable(vehicle.id) { mutableStateOf(FuelField.ODOMETER) }
     var error by remember(vehicle.id) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val previousOdo = fuels.lastOrNull()?.odometerKm
 
     val distance = decimal(odo)
@@ -117,6 +121,31 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardLabel("Fuel date and time")
+                OutlinedButton(
+                    onClick = {
+                        val current = runCatching { LocalDateTime.parse(date, dateFormat) }.getOrElse { LocalDateTime.now() }
+                        DatePickerDialog(context, { _, year, month, day ->
+                            date = java.time.LocalDate.of(year, month + 1, day).atTime(current.toLocalTime()).format(dateFormat)
+                            error = null
+                        }, current.year, current.monthValue - 1, current.dayOfMonth).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.DateRange, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(date.take(10))
+                }
+                OutlinedButton(
+                    onClick = {
+                        val current = runCatching { LocalDateTime.parse(date, dateFormat) }.getOrElse { LocalDateTime.now() }
+                        TimePickerDialog(context, { _, hour, minute ->
+                            date = current.withHour(hour).withMinute(minute).format(dateFormat)
+                            error = null
+                        }, current.hour, current.minute, android.text.format.DateFormat.is24HourFormat(context)).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Time: " + date.takeLast(5)) }
                 FuelFieldCard(FuelField.ODOMETER, odo, active == FuelField.ODOMETER) { active = FuelField.ODOMETER }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FuelFieldCard(FuelField.AMOUNT, amount, active == FuelField.AMOUNT, Modifier.weight(1f)) { active = FuelField.AMOUNT }
@@ -202,7 +231,6 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CardLabel("Fuel log details")
-                DarkField("Date and time (yyyy-MM-dd HH:mm)", date, { date = it })
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = fullTank, onClick = { fullTank = !fullTank }, label = { Text("Full tank") })
                 }
