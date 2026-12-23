@@ -50,7 +50,10 @@ internal fun TripsScreen(
 
     var historyFilter by remember(vehicle.id) { mutableStateOf("All trips") }
     val today = java.time.LocalDate.now()
+    var customStart by remember(vehicle.id) { mutableStateOf(today.withDayOfMonth(1)) }
+    var customEnd by remember(vehicle.id) { mutableStateOf(today) }
     val filteredTrips = trips.filter { trip -> when (historyFilter) {
+        "Custom" -> trip.date.take(10) in customStart.toString()..customEnd.toString()
         "Today" -> trip.date.take(10) == today.toString()
         "This month" -> trip.date.startsWith(java.time.YearMonth.from(today).toString())
         else -> true
@@ -145,7 +148,16 @@ internal fun TripsScreen(
         item {
             Column {
                 Text("Trip history", color = White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                ScreenSegments(listOf("All trips", "Today", "This month"), historyFilter, { it }) { historyFilter = it }
+                ScreenSegments(listOf("All trips", "Today", "This month", "Custom"), historyFilter, { it }) { historyFilter = it }
+                if (historyFilter == "Custom") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { android.app.DatePickerDialog(context, { _, y, m, d -> customStart = java.time.LocalDate.of(y, m + 1, d); if (customEnd < customStart) customEnd = customStart }, customStart.year, customStart.monthValue - 1, customStart.dayOfMonth).show() }, modifier = Modifier.weight(1f)) { Text(customStart.toString()) }
+                    OutlinedButton(onClick = { android.app.DatePickerDialog(context, { _, y, m, d -> customEnd = java.time.LocalDate.of(y, m + 1, d); if (customStart > customEnd) customStart = customEnd }, customEnd.year, customEnd.monthValue - 1, customEnd.dayOfMonth).show() }, modifier = Modifier.weight(1f)) { Text(customEnd.toString()) }
+                }
+                val km = filteredTrips.filter { it.distanceKm.isFinite() && it.distanceKm >= 0 }.sumOf { it.distanceKm }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ScreenMetric("Saved rides", filteredTrips.size.toString(), Modifier.weight(1f), compact = true)
+                    ScreenMetric("Distance", fmt(km), Modifier.weight(1f), "km", compact = true)
+                }
             }
         }
         if (filteredTrips.isEmpty()) item { EmptyState("No trips recorded yet", "Tap Ready to ride to record your next trip automatically.") }
