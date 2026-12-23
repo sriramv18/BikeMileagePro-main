@@ -122,7 +122,17 @@ class MainActivity : ComponentActivity() {
         }
         requestNeededPermissions()
         syncLive()
+        darkAppearance = getSharedPreferences("app_settings", MODE_PRIVATE).getBoolean("dark_appearance", false)
         setContent {
+            val dark = darkAppearance
+            SideEffect {
+                window.statusBarColor = if (dark) android.graphics.Color.rgb(7, 19, 33) else android.graphics.Color.rgb(243, 250, 247)
+                window.navigationBarColor = if (dark) android.graphics.Color.rgb(9, 24, 39) else android.graphics.Color.WHITE
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
             MileageTheme {
                 MileageApp(Env(ui, actions, db, this@MainActivity, bump = { ui.dataVersion++ }))
             }
@@ -306,7 +316,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MileageTheme(content: @Composable () -> Unit) {
-    val colors = lightColorScheme(
+    val colors = if (darkAppearance) darkColorScheme(
+        primary = Teal, onPrimary = AccentInk, secondary = Orange, background = Ink,
+        surface = Panel, onSurface = White, onBackground = White,
+        surfaceVariant = Panel2, onSurfaceVariant = Muted, error = Red, outline = CardBorder
+    ) else lightColorScheme(
         primary = Teal, onPrimary = AccentInk, secondary = Orange, background = Ink,
         surface = Panel, onSurface = White, onBackground = White,
         surfaceVariant = Panel2, onSurfaceVariant = Muted,
@@ -389,8 +403,9 @@ private fun MileageApp(env: Env) {
     BackHandler(enabled = selected != Screen.HOME, onBack = closeScreen)
 
     val fullScreen = selected in listOf(Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP, Screen.ANALYTICS)
+    Box(Modifier.fillMaxSize().background(BackgroundGradient)) {
     Scaffold(
-        containerColor = Ink,
+        containerColor = Color.Transparent,
         contentWindowInsets = if (fullScreen) WindowInsets.safeDrawing
         else WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         bottomBar = {
@@ -453,6 +468,7 @@ private fun MileageApp(env: Env) {
         }
     }
 
+    }
     if (ui.showLocationDialog) LocationDialog(env)
     if (ui.needsRecovery) RecoveryDialog(env)
 }
@@ -481,7 +497,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
-                        Box(Modifier.background(if (active) Teal else NavigationPanel, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                        Box(Modifier.background(if (active) PrimaryGradient else androidx.compose.ui.graphics.SolidColor(NavigationPanel), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
                             Icon(icon, contentDescription = null, tint = if (active) AccentInk else tint, modifier = Modifier.size(25.dp))
                         }
                         Text(if (screen == Screen.HOME) "Home" else screen.label, color = tint, fontSize = 11.sp, maxLines = 1,
