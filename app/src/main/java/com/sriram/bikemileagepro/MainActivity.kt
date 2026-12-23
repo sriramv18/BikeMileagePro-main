@@ -350,6 +350,7 @@ private fun MileageApp(env: Env) {
     LaunchedEffect(ui.openTripsRequest) {
         if (ui.openTripsRequest > 0) selected = Screen.TRIPS
     }
+    var settingsReturn by remember { mutableStateOf(Screen.HOME) }
     var savedFuelVehicle by remember { mutableStateOf<Long?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var vehicleId by remember { mutableLongStateOf(env.actions.savedVehicleId()) }
@@ -380,7 +381,7 @@ private fun MileageApp(env: Env) {
     val closeScreen = {
         selected = when (selected) {
             Screen.ADD_FUEL -> Screen.FUEL
-            Screen.SETTINGS -> Screen.HOME
+            Screen.SETTINGS -> settingsReturn
             Screen.TRIP_DETAILS, Screen.TRIP_MAP -> Screen.TRIPS
             else -> Screen.HOME
         }
@@ -406,13 +407,15 @@ private fun MileageApp(env: Env) {
             contentAlignment = Alignment.TopCenter
         ) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+                val openSettings = { settingsReturn = selected; selected = Screen.SETTINGS }
                 if (selected == Screen.HOME) {
-                    DashboardHeader(vehicles, vehicle, onPick = { vehicleId = it.id })
+                    DashboardHeader(vehicles, vehicle, onPick = { vehicleId = it.id }, onSettings = openSettings)
                 } else {
                     TopHeader(
                         screen = selected, vehicles = vehicles, current = vehicle,
                         onPick = { vehicleId = it.id },
                         onBack = closeScreen,
+                        onSettings = openSettings,
                         onAddFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }
                     )
                 }
@@ -460,8 +463,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
         Screen.HOME to Icons.Default.Home,
         Screen.VEHICLE to Icons.Default.TwoWheeler,
         Screen.TRIPS to Icons.Default.Route,
-        Screen.FUEL to Icons.Default.LocalGasStation,
-        Screen.SETTINGS to Icons.Default.SettingsIcon
+        Screen.FUEL to Icons.Default.LocalGasStation
     )
     Surface(color = NavigationPanel, border = BorderStroke(1.dp, CardBorder)) {
         Box(
@@ -493,7 +495,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
 
 @Composable
 private fun DashboardHeader(
-    vehicles: List<Vehicle>, current: Vehicle, onPick: (Vehicle) -> Unit
+    vehicles: List<Vehicle>, current: Vehicle, onPick: (Vehicle) -> Unit, onSettings: () -> Unit
 ) {
     var showVehicles by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -502,6 +504,7 @@ private fun DashboardHeader(
             Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
             Text("Bike Mileage Pro", Modifier.weight(1f), color = White, fontSize = 20.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HeaderIcon(onClick = onSettings) { Icon(Icons.Default.SettingsIcon, contentDescription = "Settings") }
         }
         Box(Modifier.fillMaxWidth()) {
             Surface(
@@ -530,7 +533,7 @@ private fun DashboardHeader(
 @Composable
 private fun TopHeader(
     screen: Screen, vehicles: List<Vehicle>, current: Vehicle, onPick: (Vehicle) -> Unit,
-    onBack: () -> Unit, onAddFuel: () -> Unit
+    onBack: () -> Unit, onSettings: () -> Unit, onAddFuel: () -> Unit
 ) {
     var open by remember(screen) { mutableStateOf(false) }
     Row(
@@ -574,6 +577,9 @@ private fun TopHeader(
         }
         if (screen == Screen.FUEL) {
             Button(onClick = onAddFuel, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("+ Add") }
+        }
+        if (!showBack) {
+            HeaderIcon(onClick = onSettings) { Icon(Icons.Default.SettingsIcon, contentDescription = "Settings") }
         }
     }
 }
