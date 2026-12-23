@@ -37,6 +37,19 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
+            CardLabel("Appearance")
+            Spacer(Modifier.height(6.dp))
+            ScreenCard {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Theme", Modifier.weight(1f), color = White)
+                    PrefDropdown(if (darkAppearance) "Dark" else "Light", listOf("Light", "Dark")) { mode ->
+                        darkAppearance = mode == "Dark"
+                        prefs.edit().putBoolean("dark_appearance", darkAppearance).apply()
+                    }
+                }
+            }
+        }
+        item {
             CardLabel("Vehicle & device")
             Spacer(Modifier.height(6.dp))
             ScreenCard {

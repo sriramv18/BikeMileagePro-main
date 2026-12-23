@@ -169,7 +169,7 @@ internal fun TripsScreen(
                 val previewRoute = remember(trip.route) { RouteCodec.decode(trip.route) }
                 if (previewRoute.any { it.first.isFinite() && it.second.isFinite() }) RouteMap(previewRoute, height = 100.dp)
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFE6F4EE)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(Panel), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Route, tint = Teal, contentDescription = null)
                     }
                     Spacer(Modifier.width(12.dp))
@@ -491,7 +491,7 @@ private fun readRideCategory(context: Context, trip: TripRecord): String =
 @Composable
 private fun TripDistributionCard(context: Context, trips: List<TripRecord>) {
     val categories = listOf("City", "Highway", "Mixed", "Unclassified")
-    val colors = listOf(Teal, Color(0xFF5FA88F), Color(0xFFE0A526), Color(0xFFB6C8C0))
+    val colors = if (darkAppearance) listOf(Teal, Color(0xFFFF8A34), Color(0xFFFF3485), Muted) else listOf(Teal, Color(0xFF5FA88F), Color(0xFFE0A526), Color(0xFFB6C8C0))
     val valid = trips.filter { it.distanceKm.isFinite() && it.distanceKm > 0 }
     val distances = categories.map { category -> valid.filter { readRideCategory(context, it) == category }.sumOf { it.distanceKm } }
     val total = distances.sum()
