@@ -137,11 +137,19 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         refreshNotification(store.load())
         ping()
     }
+    // Diagnostic only: start on the first fresh accurate GPS fix, even at zero speed.
+    private val bypassDepartureValidation = true
     private val waitingListener = object : LocationListener {
         override fun onLocationChanged(fix: Location) {
             val vehicleId = waitingVehicleId ?: return
             if (fix.elapsedRealtimeNanos < armedAtNanos || !fix.hasAccuracy() ||
                 fix.accuracy !in 0f..35f) return
+            if (bypassDepartureValidation) {
+                if (fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0) return
+                stopWaiting()
+                startRide(vehicleId, alreadyForeground = true, openingRoute = listOf(fix))
+                return
+            }
             val priorFix = departureFixes.lastOrNull() ?: lastStationaryFix
             val dtMs = priorFix?.let { (fix.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1_000_000L }
             if (dtMs != null && dtMs <= 0L) return
