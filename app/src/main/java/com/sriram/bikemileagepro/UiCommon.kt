@@ -176,11 +176,12 @@ internal fun RouteMap(
         drawCircle(Orange, radius = 7.dp.toPx(), center = pt(points.last()))
         if (stops.isNotEmpty()) {
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = (if (selectedStop == index) AccentInk else Ink).toArgb()
+                color = AccentInk.toArgb()
                 textAlign = android.graphics.Paint.Align.CENTER
                 textSize = 11.sp.toPx()
             }
             stops.forEachIndexed { index, stop ->
+                paint.color = AccentInk.toArgb()
                 val offset = pt(stop.latitude to stop.longitude)
                 drawCircle(if (index == selectedStop) Teal else White, radius = 10.dp.toPx(), center = offset)
                 drawContext.canvas.nativeCanvas.drawText(
