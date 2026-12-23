@@ -141,11 +141,23 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         override fun onLocationChanged(fix: Location) {
             val vehicleId = waitingVehicleId ?: return
             if (fix.elapsedRealtimeNanos < armedAtNanos || !fix.hasAccuracy() ||
-                fix.accuracy !in 0f..25f || !fix.hasSpeed()) {
-                resetMovement()
+                fix.accuracy !in 0f..35f) return
+            val priorFix = departureFixes.lastOrNull() ?: lastStationaryFix
+            val dtMs = priorFix?.let { (fix.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1_000_000L }
+            if (dtMs != null && dtMs <= 0L) return
+            val displacement = priorFix?.distanceTo(fix) ?: 0f
+            val inferredSpeed = if (dtMs != null && dtMs in 1L..6_000L &&
+                displacement >= maxOf(8f, (fix.accuracy + (priorFix?.accuracy ?: 0f)) / 2f))
+                displacement * 3600.0 / dtMs else null
+            val speedKmh = if (fix.hasSpeed()) fix.speed * 3.6 else inferredSpeed
+            if (speedKmh == null) {
+                if (priorFix == null || (dtMs ?: 0L) > 6_000L) {
+                    resetMovement()
+                    lastStationaryFix = fix
+                }
                 return
             }
-            if (!isGpsDepartureSpeed(fix.speed * 3.6)) {
+            if (!isGpsDepartureSpeed(speedKmh)) {
                 resetMovement()
                 lastStationaryFix = fix
                 return
@@ -160,7 +172,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             }
             departureFixes.lastOrNull()?.let { prior ->
                 val dt = (fix.elapsedRealtimeNanos - prior.elapsedRealtimeNanos) / 1_000_000L
-                if (fixStep(dt, prior.distanceTo(fix).toDouble(), fix.speed.toDouble()) == FixStep.REJECT) {
+                if (fixStep(dt, prior.distanceTo(fix).toDouble(), speedKmh / 3.6) == FixStep.REJECT) {
                     resetMovement()
                     return
                 }
@@ -485,7 +497,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         if (!monitoringRide || trip.state != TripState.RUNNING) return
         if (reason == RideLoss.GPS) {
             gpsAutoFixTimeout.run()
-        } else finishRide(reason)
+        } else if (trip.bluetoothAddress != null) finishRide(reason)
     }
 
     private fun stopWhenGpsDisabled() {
@@ -510,7 +522,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     // ---------------------------------------------------------------- lifecycle
 
     private fun begin(vehicleId: Long) {
-        if (waitingVehicleId != null) return
+        if (waitingVehicleId != null) stopWaiting()
         val existing = store.load()
         if (existing.state != TripState.IDLE) {
             // A repeated tap or an interrupted service start can deliver START more than once.
@@ -519,7 +531,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             return
         }
         val connection = obd.state.value.takeIf { it.ready && it.address != null && it.vehicleId == vehicleId }
-        if (!gpsAvailable() || vehicleId < 0L || connection == null) {
+        if (!gpsAvailable() || vehicleId < 0L || db.vehicles().none { it.id == vehicleId }) {
             abortStart()
             return
         }
