@@ -123,7 +123,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private val movement = SustainedGpsCondition(6_000L)
     private val departureFixes = mutableListOf<Location>()
     private var lastStationaryFix: Location? = null
-    private val stationary = SustainedGpsCondition(GPS_IDLE_GAP_MS)
+    private val stationary = SustainedGpsCondition(10_000L)
+    private val autoStopIdleMs = 600_000L
     private var armedAtNanos = 0L
     private var stationaryAnchor: Location? = null
     private var stationaryMillis = 0L
@@ -243,22 +244,23 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         handler.removeCallbacks(gpsAutoFixTimeout)
         handler.postDelayed(gpsAutoFixTimeout, GPS_IDLE_GAP_MS)
         gpsSignalMissing = false
-        if (!location.hasSpeed() || location.accuracy > 25f || location.speed !in 0f..(2f / 3.6f)) {
-            if (location.hasSpeed() && location.accuracy <= 25f && location.speed >= 2f / 3.6f) {
-                recordStop(trip)
-            }
+        val anchor = stationaryAnchor
+        val radius = maxOf(10f, minOf(20f, location.accuracy))
+        if (location.accuracy > 20f ||
+            (location.hasSpeed() && location.speed !in 0f..(2f / 3.6f))) {
+            recordStop(trip)
             resetAutoStop()
             return
         }
-        val anchor = stationaryAnchor
-        if (anchor == null || anchor.distanceTo(location) > 20f) {
+        if (anchor == null || anchor.distanceTo(location) > radius) {
             recordStop(trip)
             resetAutoStop()
             stationaryAnchor = location
         }
         val elapsed = stationary.update(location.elapsedRealtimeNanos / 1_000_000L, true)
         stationaryMillis = elapsed
-        gpsStopRemainingMs = if (elapsed >= STATIONARY_REMINDER_MS) 0L else null
+        gpsStopRemainingMs = if (armedVehicleId == trip.vehicleId && trip.bluetoothAddress == null)
+            (autoStopIdleMs - elapsed).coerceAtLeast(0L) else null
         return
     }
 
@@ -729,13 +731,16 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val dt = old?.let { (location.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1_000_000L }
         val speedMps = if (location.hasSpeed()) location.speed.toDouble() else null
         val metres = old?.distanceTo(location)?.toDouble() ?: 0.0
-        val step = fixStep(dt, metres, speedMps)
+        val step = if (dt != null && dt in 1L until COVERAGE_LIMIT_MS && speedMps == null &&
+            location.accuracy <= 20f && metres <= 10.0 &&
+            (stationaryAnchor?.distanceTo(location) ?: metres.toFloat()) <= 10f) FixStep.IDLE
+            else fixStep(dt, metres, speedMps)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             android.util.Log.d("RideGPS", "step=$step dt=$dt accuracy=${location.accuracy} fix=${location.time}")
         }
         if (step == FixStep.REJECT) return
         if (step == FixStep.ANCHOR) {
-            if (old != null) {
+            if (old != null || trip.startLat != null) {
                 trip = recordStop(trip).copy(interrupted = true)
                 resetAutoStop()
             }
@@ -774,6 +779,11 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             routeAnchor = location
         }
         store.save(updated, sync = true)
+        if (gpsStopRemainingMs == 0L && stationaryMillis >= autoStopIdleMs &&
+            armedVehicleId == updated.vehicleId && updated.bluetoothAddress == null) {
+            finishRide()
+            return
+        }
         refreshNotification(updated)
         ping()
     }
