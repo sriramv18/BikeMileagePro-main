@@ -3,9 +3,6 @@ package com.sriram.bikemileagepro
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationManager
-import android.bluetooth.BluetoothManager
-import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanResult
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -62,20 +59,15 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private lateinit var db: TripDatabase
     private lateinit var store: ActiveTripStore
-    private val obd by lazy { RideObdConnection.get(this) }
     private val ui = UiState()
     private val handler = Handler(Looper.getMainLooper())
     private val appPrefs by lazy { getSharedPreferences("app_state", MODE_PRIVATE) }
-    private var scanCallback: ScanCallback? = null
-    private val scanFound = linkedMapOf<String, ScannedDevice>()
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         refreshLocationState()
         refreshRideNotifications()
-        maybeConnectClassic()
-        maybeAutoStartTrip()
         if (ui.hasLocationPermission && !ui.locationEnabled) ui.showLocationDialog = true
     }
 
@@ -104,39 +96,22 @@ class MainActivity : ComponentActivity() {
             syncLive()
             refreshLocationState()
             maybeResumeGpsDetection()
-            maybeAutoStartTrip()
             handler.postDelayed(this, 1000L)
         }
     }
 
-    private val stopScanRunnable = Runnable { stopScan() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TripMapConfiguration.initialize(this)
         db = TripDatabase(this)
         store = ActiveTripStore(this)
-        lifecycleScope.launch {
-            obd.state.collect { connection ->
-                ui.obdState = connection.status
-                ui.obdMessage = connection.message
-                ui.connectedName = connection.deviceName.takeIf {
-                    connection.status != ObdState.DISCONNECTED && connection.status != ObdState.ERROR
-                }.orEmpty()
-                ui.obdReadings = connection.readings
-                ui.obdVehicleId = connection.vehicleId
-                maybeAutoStartTrip()
-            }
-        }
-        lifecycle.addObserver(LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) maybeAutoStartTrip()
-        })
         if (intent.action == RideTrackingService.ACTION_SHOW_TRIPS) ui.openTripsRequest++
         db.vehicles() // guarantees at least one vehicle exists
         refreshLocationState()
         val saved = store.load()
         if (saved.state == TripState.RUNNING && !RideTrackingService.isAlive &&
-            saved.bluetoothAddress == null && ui.hasLocationPermission) {
+            ui.hasLocationPermission) {
             sendServiceAction(RideTrackingService.ACTION_RESUME, true)
         }
         requestNeededPermissions()
@@ -155,25 +130,6 @@ class MainActivity : ComponentActivity() {
             !ui.hasLocationPermission || !ui.locationEnabled) return
         val vehicleId = RideTrackingService.enabledGpsVehicle(this) ?: return
         sendServiceAction(RideTrackingService.ACTION_ARM_GPS, true, vehicleId)
-    }
-
-    private fun maybeAutoStartTrip() {
-        if (!obd.pendingAutoStart || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        refreshLocationState()
-        if (!ui.hasLocationPermission || !ui.locationEnabled || !obd.state.value.ready) return
-        val vehicleId = obd.state.value.vehicleId ?: db.vehicles().firstOrNull()?.id ?: return
-        obd.markAutoStartHandled()
-        if (store.load().state != TripState.IDLE || RideTrackingService.enabledGpsVehicle(this) != null) return
-        appPrefs.edit().putLong("selected_vehicle", vehicleId).apply()
-        sendServiceAction(RideTrackingService.ACTION_START, true, vehicleId)
-    }
-
-    private fun maybeConnectClassic() {
-        val vehicleId = db.vehicles().let { vehicles ->
-            vehicles.firstOrNull { it.id == actions.savedVehicleId() } ?: vehicles.firstOrNull()
-        }?.id ?: return
-        if (store.load().state == TripState.RUNNING) return
-        obd.findPairedRideAdapter()?.let { obd.connect(it, vehicleId) }
     }
 
     // ---------------------------------------------------------------- state sync
@@ -210,10 +166,6 @@ class MainActivity : ComponentActivity() {
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION
         )
-        if (Build.VERSION.SDK_INT >= 31) {
-            required += Manifest.permission.BLUETOOTH_SCAN
-            required += Manifest.permission.BLUETOOTH_CONNECT
-        }
         if (Build.VERSION.SDK_INT >= 33) required += Manifest.permission.POST_NOTIFICATIONS
         val missing = required.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
@@ -227,7 +179,7 @@ class MainActivity : ComponentActivity() {
         try {
             if (foreground) startForegroundService(intent) else startService(intent)
         } catch (_: SecurityException) {
-            Toast.makeText(this, "Check the app’s location and Bluetooth permissions.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Check the app’s location permissions.", Toast.LENGTH_LONG).show()
         } catch (_: IllegalStateException) {
             Toast.makeText(this, "Open Bike Mileage Pro to control the ride.", Toast.LENGTH_LONG).show()
         }
@@ -275,11 +227,6 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this@MainActivity, "Unfinished trip discarded.", Toast.LENGTH_SHORT).show()
         }
 
-        override fun scanBle() = startScan()
-        override fun connectBle(device: ScannedDevice) = connectDevice(device)
-        override fun pairedClassicDevices() = obd.pairedClassicDevices()
-        override fun refreshObdReadings() = obd.refreshReadings()
-        override fun disconnectBle() = obd.disconnect(byUser = true)
 
         override fun requestPermissions() = requestNeededPermissions()
         override fun openLocationSettings() {
@@ -309,91 +256,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // ---------------------------------------------------------------------- BLE
-
-    private fun bleAllowed(): Boolean {
-        if (Build.VERSION.SDK_INT >= 31 &&
-            (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED ||
-                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)) {
-            requestNeededPermissions()
-            ui.scanMessage = "Allow “Nearby devices”, then scan again."
-            return false
-        }
-        if (Build.VERSION.SDK_INT < 31 && !ui.hasLocationPermission) {
-            requestNeededPermissions()
-            ui.scanMessage = "Allow location permission (required for Bluetooth scanning on this Android version)."
-            return false
-        }
-        return true
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun startScan() {
-        if (!bleAllowed()) return
-        val adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
-        if (adapter == null || !adapter.isEnabled) { ui.scanMessage = "Turn on Bluetooth first."; return }
-        val scanner = adapter.bluetoothLeScanner
-        if (scanner == null) { ui.scanMessage = "BLE scanner unavailable."; return }
-        stopScan()
-        scanFound.clear()
-        ui.scanResults = emptyList()
-        ui.scanning = true
-        ui.scanMessage = "Scanning nearby BLE devices…"
-        val cb = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult) = addResult(result)
-            override fun onBatchScanResults(results: MutableList<ScanResult>) { results.forEach { addResult(it) } }
-            override fun onScanFailed(errorCode: Int) {
-                ui.scanning = false
-                ui.scanMessage = "Scan failed (error $errorCode)."
-            }
-        }
-        scanCallback = cb
-        try {
-            scanner.startScan(cb)
-            handler.postDelayed(stopScanRunnable, 10_000L)
-        } catch (_: SecurityException) {
-            ui.scanning = false
-            ui.scanMessage = "Bluetooth permission denied."
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun addResult(r: ScanResult) {
-        val name = (try { r.scanRecord?.deviceName ?: r.device.name } catch (_: SecurityException) { null }) ?: ""
-        val likely = looksLikeObd(name)
-        scanFound[r.device.address] = ScannedDevice(
-            name.ifBlank { "Unnamed BLE device" }, r.device.address, r.rssi, likely, r.device
-        )
-        ui.scanResults = scanFound.values.sortedWith(compareByDescending<ScannedDevice> { it.likelyObd }.thenByDescending { it.rssi })
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun stopScan() {
-        handler.removeCallbacks(stopScanRunnable)
-        val cb = scanCallback
-        if (cb != null) {
-            try {
-                (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner?.stopScan(cb)
-            } catch (_: Exception) {}
-        }
-        scanCallback = null
-        if (ui.scanning) {
-            ui.scanning = false
-            ui.scanMessage = if (scanFound.isEmpty())
-                "No BLE devices found. Make sure the adapter is plugged in and is a BLE (not classic Bluetooth) model."
-            else "Found ${scanFound.size} device(s). Tap CONNECT on your adapter."
-        }
-    }
-
-    private fun connectDevice(device: ScannedDevice) {
-        if (!device.classic && !bleAllowed()) return
-        stopScan()
-        val vehicleId = db.vehicles().let { vehicles ->
-            vehicles.firstOrNull { it.id == actions.savedVehicleId() } ?: vehicles.firstOrNull()
-        }?.id ?: return
-        obd.connect(device, vehicleId)
-    }
-
     // ---------------------------------------------------------------- lifecycle
 
     override fun onResume() {
@@ -408,7 +270,6 @@ class MainActivity : ComponentActivity() {
         refreshRideNotifications()
         syncLive()
         ui.dataVersion++
-        maybeConnectClassic()
         // First time the app is opened with permission but location switched off: ask to turn it on.
         if (ui.hasLocationPermission && !ui.locationEnabled && !promptedOnce) {
             promptedOnce = true
@@ -432,7 +293,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        stopScan()
         try { db.close() } catch (_: Exception) {}
         super.onDestroy()
     }

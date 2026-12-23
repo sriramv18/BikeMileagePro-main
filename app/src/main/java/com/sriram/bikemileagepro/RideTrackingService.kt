@@ -1,8 +1,6 @@
 package com.sriram.bikemileagepro
 
 import android.Manifest
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -100,9 +98,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private var pressureSample: PressureAltitude? = null
 
     private data class PressureAltitude(val meters: Double, val timestamp: Long)
-    private enum class RideLoss(val message: String) { BLUETOOTH("Bluetooth connection lost"), GPS("GPS connection lost") }
+    private enum class RideLoss(val message: String) { GPS("GPS connection lost") }
 
-    private val obd by lazy { RideObdConnection.get(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
     private var monitoringRide = false
@@ -123,7 +120,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private val movement = SustainedGpsCondition(6_000L)
     private val departureFixes = mutableListOf<Location>()
     private var lastStationaryFix: Location? = null
-    private val stationary = SustainedGpsCondition(GPS_IDLE_GAP_MS)
+    private val stationary = SustainedGpsCondition(10_000L)
+    private val autoStopIdleMs = 600_000L
     private var armedAtNanos = 0L
     private var stationaryAnchor: Location? = null
     private var stationaryMillis = 0L
@@ -141,11 +139,23 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         override fun onLocationChanged(fix: Location) {
             val vehicleId = waitingVehicleId ?: return
             if (fix.elapsedRealtimeNanos < armedAtNanos || !fix.hasAccuracy() ||
-                fix.accuracy !in 0f..25f || !fix.hasSpeed()) {
-                resetMovement()
+                fix.accuracy !in 0f..35f) return
+            val priorFix = departureFixes.lastOrNull() ?: lastStationaryFix
+            val dtMs = priorFix?.let { (fix.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1_000_000L }
+            if (dtMs != null && dtMs <= 0L) return
+            val displacement = priorFix?.distanceTo(fix) ?: 0f
+            val inferredSpeed = if (dtMs != null && dtMs in 1L..6_000L &&
+                displacement >= maxOf(8f, (fix.accuracy + (priorFix?.accuracy ?: 0f)) / 2f))
+                displacement * 3600.0 / dtMs else null
+            val speedKmh = if (fix.hasSpeed()) fix.speed * 3.6 else inferredSpeed
+            if (speedKmh == null) {
+                if (priorFix == null || (dtMs ?: 0L) > 6_000L) {
+                    resetMovement()
+                    lastStationaryFix = fix
+                }
                 return
             }
-            if (!isGpsDepartureSpeed(fix.speed * 3.6)) {
+            if (!isGpsDepartureSpeed(speedKmh)) {
                 resetMovement()
                 lastStationaryFix = fix
                 return
@@ -160,7 +170,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             }
             departureFixes.lastOrNull()?.let { prior ->
                 val dt = (fix.elapsedRealtimeNanos - prior.elapsedRealtimeNanos) / 1_000_000L
-                if (fixStep(dt, prior.distanceTo(fix).toDouble(), fix.speed.toDouble()) == FixStep.REJECT) {
+                if (fixStep(dt, prior.distanceTo(fix).toDouble(), speedKmh / 3.6) == FixStep.REJECT) {
                     resetMovement()
                     return
                 }
@@ -171,7 +181,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             if (gpsDepartureConfirmed(elapsed, departureFixes.first().distanceTo(fix))) {
                 val openingRoute = departureFixes.toList()
                 stopWaiting()
-                startRide(vehicleId, null, alreadyForeground = true, openingRoute = openingRoute)
+                startRide(vehicleId, alreadyForeground = true, openingRoute = openingRoute)
             }
         }
         override fun onProviderEnabled(provider: String) = Unit
@@ -231,22 +241,23 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         handler.removeCallbacks(gpsAutoFixTimeout)
         handler.postDelayed(gpsAutoFixTimeout, GPS_IDLE_GAP_MS)
         gpsSignalMissing = false
-        if (!location.hasSpeed() || location.accuracy > 25f || location.speed !in 0f..(2f / 3.6f)) {
-            if (location.hasSpeed() && location.accuracy <= 25f && location.speed >= 2f / 3.6f) {
-                recordStop(trip)
-            }
+        val anchor = stationaryAnchor
+        val radius = maxOf(10f, minOf(20f, location.accuracy))
+        if (location.accuracy > 20f ||
+            (location.hasSpeed() && location.speed !in 0f..(2f / 3.6f))) {
+            recordStop(trip)
             resetAutoStop()
             return
         }
-        val anchor = stationaryAnchor
-        if (anchor == null || anchor.distanceTo(location) > 20f) {
+        if (anchor == null || anchor.distanceTo(location) > radius) {
             recordStop(trip)
             resetAutoStop()
             stationaryAnchor = location
         }
         val elapsed = stationary.update(location.elapsedRealtimeNanos / 1_000_000L, true)
         stationaryMillis = elapsed
-        gpsStopRemainingMs = if (elapsed >= STATIONARY_REMINDER_MS) 0L else null
+        gpsStopRemainingMs = if (armedVehicleId == trip.vehicleId)
+            (autoStopIdleMs - elapsed).coerceAtLeast(0L) else null
         return
     }
 
@@ -289,33 +300,6 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private val prerequisites = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                    val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
-                    if (state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF) {
-                        stopForLoss(RideLoss.BLUETOOTH)
-                        obd.disconnect()
-                    }
-                }
-                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                    @Suppress("DEPRECATION")
-                    val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
-                    val disconnectedLink = when (intent.getIntExtra(BluetoothDevice.EXTRA_TRANSPORT, BluetoothDevice.TRANSPORT_AUTO)) {
-                        BluetoothDevice.TRANSPORT_LE -> RideLink.BLE
-                        BluetoothDevice.TRANSPORT_BREDR -> RideLink.CLASSIC
-                        else -> null
-                    }
-                    val connection = obd.state.value
-                    // GATT and RFCOMM report their own disconnects. An untyped ACL event
-                    // can refer to another Bluetooth transport on the same adapter.
-                    if (!connection.ready || disconnectedLink == null || connection.link != disconnectedLink) return
-                    val trip = store.load()
-                    if (matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, device.address, disconnectedLink)) {
-                        stopForLoss(RideLoss.BLUETOOTH)
-                    }
-                    if (matchesRideLink(connection.address, connection.link, device.address, disconnectedLink)) {
-                        obd.disconnect()
-                    }
-                }
                 LocationManager.PROVIDERS_CHANGED_ACTION -> {
                     if (!gpsAvailable()) stopWhenGpsDisabled()
                 }
@@ -329,20 +313,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         store = ActiveTripStore(this)
         ContextCompat.registerReceiver(this, prerequisites, IntentFilter().apply {
-            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
-            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
         }, ContextCompat.RECEIVER_EXPORTED)
-        // The platform broadcasts are protected; Bluetooth may originate outside the system UID.
-        scope.launch {
-            obd.state.collect { link ->
-                val trip = store.load()
-                if (monitoringRide && trip.state == TripState.RUNNING && trip.bluetoothAddress != null &&
-                    (!link.ready || !matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, link.address, link.link))) {
-                    stopForLoss(RideLoss.BLUETOOTH)
-                }
-            }
-        }
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL_ID, "Ride tracking", NotificationManager.IMPORTANCE_LOW)
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
@@ -444,12 +416,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private fun enterForeground(trip: ActiveTrip) {
         val n = notification(trip)
         if (Build.VERSION.SDK_INT >= 29) {
-            val hasBluetoothPermission = Build.VERSION.SDK_INT < 31 ||
-                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-            val deviceType = if (trip.bluetoothAddress != null && hasBluetoothPermission) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            } else 0
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or deviceType)
+            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         } else {
             startForeground(NOTIFICATION_ID, n)
         }
@@ -485,7 +452,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         if (!monitoringRide || trip.state != TripState.RUNNING) return
         if (reason == RideLoss.GPS) {
             gpsAutoFixTimeout.run()
-        } else finishRide(reason)
+        }
     }
 
     private fun stopWhenGpsDisabled() {
@@ -510,7 +477,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     // ---------------------------------------------------------------- lifecycle
 
     private fun begin(vehicleId: Long) {
-        if (waitingVehicleId != null) return
+        if (waitingVehicleId != null) stopWaiting()
         val existing = store.load()
         if (existing.state != TripState.IDLE) {
             // A repeated tap or an interrupted service start can deliver START more than once.
@@ -518,16 +485,15 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             else ping()
             return
         }
-        val connection = obd.state.value.takeIf { it.ready && it.address != null && it.vehicleId == vehicleId }
-        if (!gpsAvailable() || vehicleId < 0L || connection == null) {
+        if (!gpsAvailable() || vehicleId < 0L || db.vehicles().none { it.id == vehicleId }) {
             abortStart()
             return
         }
-        startRide(vehicleId, connection)
+        startRide(vehicleId)
     }
 
     private fun startRide(
-        vehicleId: Long, connection: RideObdState?, alreadyForeground: Boolean = false,
+        vehicleId: Long, alreadyForeground: Boolean = false,
         openingRoute: List<Location> = emptyList()
     ) {
         val now = System.currentTimeMillis()
@@ -543,8 +509,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             distanceKm = openingRoute.zipWithNext { from, to -> from.distanceTo(to).toDouble() }.sum() / 1000.0,
             maxSpeed = openingRoute.maxOfOrNull { it.speed * 3.6 } ?: 0.0,
             speedKmh = last?.let { it.speed * 3.6 } ?: 0.0,
-            startLat = first?.latitude, startLon = first?.longitude, lastLat = last?.latitude, lastLon = last?.longitude,
-            bluetoothAddress = connection?.address, bluetoothLink = connection?.link
+            startLat = first?.latitude, startLon = first?.longitude, lastLat = last?.latitude, lastLon = last?.longitude
         )
         db.clearActivePoints()
         openingRoute.forEach { db.addActivePoint(trip.uid, it.latitude, it.longitude, it.time, it.accuracy) }
@@ -584,14 +549,10 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             if (!monitoringRide) restoreAfterRestart()
             return
         }
-        val connection = obd.state.value.takeIf {
-            it.ready && it.vehicleId == trip.vehicleId &&
-                matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, it.address, it.link)
-        }
-        if (!gpsAvailable() || (trip.bluetoothAddress != null && connection == null)) {
+        if (!gpsAvailable()) {
             try {
                 enterForeground(trip)
-                showTripResult("Ride still paused", "Connect this bike’s Bluetooth adapter and enable GPS to resume.")
+                showTripResult("Ride still paused", "Enable GPS to resume.")
             } catch (_: SecurityException) { stopSelf() }
             ping()
             return
@@ -606,15 +567,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             TripState.PAUSED -> try { enterForeground(trip) } catch (_: Exception) { stopSelf() }
             TripState.RUNNING -> {
                 val settled = store.settleInterrupted(trip)
-                val link = obd.state.value
                 when {
                     !hasLocationPermission() -> { store.save(settled, true); stopSelf() }
-                    trip.bluetoothAddress != null &&
-                        (!link.ready || !matchesRideLink(trip.bluetoothAddress, trip.bluetoothLink, link.address, link.link)) -> {
-                        // The old process owned the Bluetooth session. Preserve the ride for recovery.
-                        store.save(settled, sync = true)
-                        try { enterForeground(settled) } catch (_: Exception) { stopSelf() }
-                    }
                     else -> restartRunning(settled.resumeAt(SystemClock.elapsedRealtime(), System.currentTimeMillis()))
                 }
             }
@@ -647,13 +601,11 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         receivedSatelliteFix = false
         cancelGpsTimeout()
         return try {
-            val gpsOnly = store.load().bluetoothAddress == null
             locationManager.requestLocationUpdates(
                 LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper()
             )
             listening = true
             handler.postDelayed(gpsAutoFixTimeout, GPS_IDLE_GAP_MS)
-            if (!gpsOnly) startGnssMonitoring()
             val manager = sensorManager
             pressureListening = if (manager == null) false else runCatching {
                 val pressure = manager.getDefaultSensor(Sensor.TYPE_PRESSURE)
@@ -717,13 +669,16 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val dt = old?.let { (location.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1_000_000L }
         val speedMps = if (location.hasSpeed()) location.speed.toDouble() else null
         val metres = old?.distanceTo(location)?.toDouble() ?: 0.0
-        val step = fixStep(dt, metres, speedMps)
+        val step = if (dt != null && dt in 1L until COVERAGE_LIMIT_MS && speedMps == null &&
+            location.accuracy <= 20f && metres <= 10.0 &&
+            (stationaryAnchor?.distanceTo(location) ?: metres.toFloat()) <= 10f) FixStep.IDLE
+            else fixStep(dt, metres, speedMps)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             android.util.Log.d("RideGPS", "step=$step dt=$dt accuracy=${location.accuracy} fix=${location.time}")
         }
         if (step == FixStep.REJECT) return
         if (step == FixStep.ANCHOR) {
-            if (old != null) {
+            if (old != null || trip.startLat != null) {
                 trip = recordStop(trip).copy(interrupted = true)
                 resetAutoStop()
             }
@@ -762,6 +717,11 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             routeAnchor = location
         }
         store.save(updated, sync = true)
+        if (gpsStopRemainingMs == 0L && stationaryMillis >= autoStopIdleMs &&
+            armedVehicleId == updated.vehicleId) {
+            finishRide()
+            return
+        }
         refreshNotification(updated)
         ping()
     }

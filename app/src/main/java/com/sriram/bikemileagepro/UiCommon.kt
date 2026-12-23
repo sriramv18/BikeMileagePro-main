@@ -1,6 +1,5 @@
 package com.sriram.bikemileagepro
 
-import android.bluetooth.BluetoothDevice
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -51,11 +50,6 @@ internal val AppFont = FontFamily(
     }
 )
 
-internal data class ScannedDevice(
-    val name: String, val address: String, val rssi: Int,
-    val likelyObd: Boolean, val device: BluetoothDevice, val classic: Boolean = false
-)
-
 /** Everything the UI reads from the Activity. All fields are Compose state. */
 internal class UiState {
     var live by mutableStateOf(ActiveTrip())
@@ -70,14 +64,6 @@ internal class UiState {
     var rideNotificationsEnabled by mutableStateOf(true)
     var openTripsRequest by mutableIntStateOf(0)
     var showLocationDialog by mutableStateOf(false)
-    var obdVehicleId by mutableStateOf<Long?>(null)
-    var obdReadings by mutableStateOf(ObdReadings())
-    var obdState by mutableStateOf(ObdState.DISCONNECTED)
-    var obdMessage by mutableStateOf("Not connected")
-    var connectedName by mutableStateOf("")
-    var scanning by mutableStateOf(false)
-    var scanMessage by mutableStateOf("Not scanned")
-    var scanResults by mutableStateOf<List<ScannedDevice>>(emptyList())
 }
 
 internal interface AppActions {
@@ -92,11 +78,6 @@ internal interface AppActions {
     fun resumeRecovered()
     fun saveRecovered()
     fun discardRecovered()
-    fun scanBle()
-    fun connectBle(device: ScannedDevice)
-    fun pairedClassicDevices(): List<ScannedDevice>
-    fun refreshObdReadings()
-    fun disconnectBle()
     fun requestPermissions()
     fun openLocationSettings()
     fun openRideNotificationSettings()

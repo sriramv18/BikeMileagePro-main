@@ -47,7 +47,6 @@ internal fun TripsScreen(
         env.db.vehicles().firstOrNull { it.id == live.vehicleId }?.name ?: ""
     }
 
-    val isBluetoothConnected = ui.obdState == ObdState.ECU_READY || ui.obdState == ObdState.ADAPTER_READY
 
     val route = liveRoute(env)
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -55,7 +54,6 @@ internal fun TripsScreen(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val gpsReady = ui.hasLocationPermission && ui.locationEnabled
                 StatusChip(if (gpsReady) "GPS on" else "GPS unavailable", if (gpsReady) Teal else Red)
-                if (isBluetoothConnected) StatusChip("Vehicle connected", Teal)
             }
         }
         if (!ui.rideNotificationsEnabled) item {
@@ -124,12 +122,12 @@ internal fun TripsScreen(
                 ) { Text("Stop trip") }
             }
         }
-        if (live.state == TripState.RUNNING && live.bluetoothAddress == null) item {
+        if (live.state == TripState.RUNNING) item {
             val remaining = ui.gpsStopRemainingMs
             when {
                 ui.gpsSignalMissing -> CardLabel("Waiting for a GPS fix")
                 remaining != null -> Column {
-                    CardLabel("Still stopped? Recording continues until you end the trip.")
+                    CardLabel("Auto-save in ${formatDuration(remaining)}")
                     TextButton(onClick = env.actions::keepRecording) { Text("Keep recording") }
                 }
             }

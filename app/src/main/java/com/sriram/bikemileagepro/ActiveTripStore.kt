@@ -28,8 +28,6 @@ internal data class ActiveTrip(
     val idleMillis: Long? = null,
     val ascentMeters: Double? = null,
     val descentMeters: Double? = null,
-    val bluetoothAddress: String? = null,
-    val bluetoothLink: RideLink? = null,
     val stops: List<RideStop> = emptyList()
 ) {
     fun elapsedMillis(now: Long = android.os.SystemClock.elapsedRealtime()): Long =
@@ -89,8 +87,6 @@ internal class ActiveTripStore(context: Context) {
             lastLat = nullable("last_lat"), lastLon = nullable("last_lon"),
             idleMillis = if (prefs.contains("idle_millis")) prefs.getLong("idle_millis", 0L) else null,
             ascentMeters = nullable("ascent_m"), descentMeters = nullable("descent_m"),
-            bluetoothAddress = prefs.getString("bluetooth_address", null),
-            bluetoothLink = RideLink.entries.firstOrNull { it.name == prefs.getString("bluetooth_link", null) },
             stops = decodeRideStops(prefs.getString("ride_stops", "").orEmpty())
         )
     }
@@ -117,8 +113,7 @@ internal class ActiveTripStore(context: Context) {
         putN(e, "start_lat", t.startLat); putN(e, "start_lon", t.startLon)
         putN(e, "last_lat", t.lastLat); putN(e, "last_lon", t.lastLon)
         if (t.idleMillis == null) e.remove("idle_millis") else e.putLong("idle_millis", t.idleMillis)
-        e.putString("bluetooth_address", t.bluetoothAddress)
-        e.putString("bluetooth_link", t.bluetoothLink?.name)
+        e.remove("bluetooth_address").remove("bluetooth_link")
         e.putString("ride_stops", encodeRideStops(t.stops))
         putN(e, "ascent_m", t.ascentMeters)
         putN(e, "descent_m", t.descentMeters)
