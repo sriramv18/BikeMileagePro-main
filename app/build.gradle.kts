@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
 
-        versionCode = 37
-        versionName = "1.1.18-idle-test"
+        versionCode = 38
+        versionName = "1.1.19-gps-test"
     }
 
     if (System.getenv("BIKE_MILEAGE_TEST_APK") == "true") {
