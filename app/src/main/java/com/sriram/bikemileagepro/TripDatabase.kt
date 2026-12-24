@@ -211,8 +211,12 @@ class TripDatabase(private val appContext: Context) :
         val db = writableDatabase
         val count = db.rawQuery("SELECT COUNT(*) FROM vehicles", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         if (count <= 1) return false
+        val logs = mutableListOf<String>()
         db.beginTransaction()
         try {
+            db.rawQuery("SELECT uid FROM trips WHERE vehicle_id = ? AND uid IS NOT NULL", arrayOf(id.toString())).use {
+                while (it.moveToNext()) logs.add(it.getString(0))
+            }
             db.delete("trips", "vehicle_id = ?", arrayOf(id.toString()))
             db.delete("fuel", "vehicle_id = ?", arrayOf(id.toString()))
             db.delete("vehicles", "id = ?", arrayOf(id.toString()))
@@ -220,6 +224,7 @@ class TripDatabase(private val appContext: Context) :
         } finally {
             db.endTransaction()
         }
+        logs.forEach { GpsLog.delete(appContext, it) }
         return true
     }
 
@@ -303,7 +308,11 @@ class TripDatabase(private val appContext: Context) :
     }
 
     fun deleteTrip(id: Long) {
-        writableDatabase.delete("trips", "id = ?", arrayOf(id.toString()))
+        val args = arrayOf(id.toString())
+        val uid = readableDatabase.rawQuery("SELECT uid FROM trips WHERE id = ?", args).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+        if (writableDatabase.delete("trips", "id = ?", args) > 0 && uid != null) GpsLog.delete(appContext, uid)
     }
 
     fun updateTripPlaces(id: Long, startPlace: String, endPlace: String) {

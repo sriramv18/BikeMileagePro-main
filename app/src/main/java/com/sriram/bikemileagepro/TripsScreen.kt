@@ -1,6 +1,9 @@
 package com.sriram.bikemileagepro
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -109,7 +112,7 @@ internal fun TripsScreen(
             if (live.state == TripState.IDLE) {
                 if (ui.waitingForMovement) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        CardLabel(if (ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Waiting for movement · starts at $GPS_START_SPEED_KMH km/h")
+                        CardLabel(if (ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Waiting for a GPS fix")
                         TextButton(onClick = env.actions::disableGpsDetection) { Text("Turn off detection") }
                     }
                 } else {
@@ -253,6 +256,7 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
 
     FullMapPanel(
         route, onlineMaps, live = false,
+        controls = { TripLogDownload(env.context, trip) },
         stops = trip.stops, selectedStop = selectedStop,
         summary = {
             ScreenMetric("Distance", fmt(trip.distanceKm, 2), Modifier.weight(1f), "km", compact = true)
@@ -391,7 +395,7 @@ internal fun LiveTripMapScreen(env: Env) {
                     Button(onClick = env.actions::stopTrip, modifier = Modifier.weight(1f)) { Text("Stop & save") }
                 }
             } else if (env.ui.waitingForMovement) {
-                CardLabel(if (env.ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Trip ended · Waiting for movement")
+                CardLabel(if (env.ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Waiting for a GPS fix")
                 TextButton(onClick = env.actions::disableGpsDetection) { Text("Turn off detection") }
             } else CardLabel("Trip ended")
         }
@@ -532,5 +536,48 @@ private fun TripDistributionCard(context: Context, trips: List<TripRecord>) {
             }
             CardLabel(if (total <= 0) "Record a ride to see distribution." else "Based on recorded distance and ride types selected in trip details.")
         }
+    }
+}
+
+@Composable
+private fun TripLogDownload(context: Context, trip: TripRecord) {
+    val scope = rememberCoroutineScope()
+    var available by remember(trip.id, trip.uid) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(trip.id, trip.uid) {
+        available = withContext(Dispatchers.IO) { GpsLog.available(context, trip.uid) }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (GpsLog.available(context, trip.uid)) {
+                        GpsLog.export(context, trip.uid, uri)
+                    } else {
+                        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                            SavedTripCsv.write(it, trip.route, trip.distanceKm, trip.durationMinutes,
+                                trip.totalMs, trip.unknownMs, trip.stops.size, trip.quality)
+                        }
+                    }
+                }.isSuccess
+            }
+            android.widget.Toast.makeText(context,
+                if (ok) "GPS log saved" else "Could not save GPS log. Try another folder.",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    when (available) {
+        true -> OutlinedButton(
+            onClick = { save.launch("BikeMileagePro-trip-${trip.id}-GPS.csv") },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Download GPS log (CSV)") }
+        false -> {
+            OutlinedButton(
+                onClick = { save.launch("BikeMileagePro-trip-${trip.id}-saved.csv") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Download saved trip (CSV)") }
+            CardLabel(if (trip.route.isBlank()) "Trip summary only. No route points saved."
+                else "Saved points only. GPS rejection reasons are unavailable.")
+        }
+        null -> Unit
     }
 }
