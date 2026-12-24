@@ -34,7 +34,7 @@ private enum class MileageChartSource(val label: String) { TRIPS("Per trip"), PE
 internal fun DashboardScreen(
     context: Context, fuels: List<FuelRecord>, trips: List<TripRecord>,
     intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, activeTrip: ActiveTrip?,
-    tank: TankState, onTank: (String) -> Unit, vehicleName: String, onTrips: () -> Unit, onFuel: () -> Unit, onRide: (Long) -> Unit, onAnalytics: () -> Unit
+    tank: TankState, onTank: (String) -> Unit, vehicle: Vehicle, onTrips: () -> Unit, onFuel: () -> Unit, onRide: (Long) -> Unit, onAnalytics: () -> Unit
 ) {
     val today = LocalDate.now()
     val month = today.toString().take(7)
@@ -45,7 +45,10 @@ internal fun DashboardScreen(
     val litres = usage(daily, tank)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (tank.profile != null) TankCard(tank, onFuel, onTank)
+        if (tank.profile != null) key(vehicle.id) {
+            val garage = context.getSharedPreferences("garage", Context.MODE_PRIVATE)
+            TankCard(tank, (garage.getString("type_${vehicle.id}", null) ?: inferKind(vehicle.name)) == "Motorcycle", onFuel, onTank)
+        }
         else Row { Button(onClick = { onTank("setup") }) { Text("Set up virtual tank") }; TextButton(onClick = onFuel) { Text("+ Add fuel") } }
         if (activeTrip != null) TextButton(onClick = onTrips) { Text("Return to active ride →") }
         Heading("This month", "Reports ↗", onAnalytics)
