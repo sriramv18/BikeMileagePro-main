@@ -63,12 +63,14 @@ internal fun TripsScreen(
         else -> true
     } }
     val visibleStops = remember(live.stops) { displayStops(live.stops) }
+    val warming = rememberGpsWarmup(live.state == TripState.IDLE && !ui.waitingForMovement,
+        ui.hasLocationPermission && ui.locationEnabled)
     val route = liveRoute(env)
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val gpsReady = ui.hasLocationPermission && ui.locationEnabled
-                StatusChip(if (gpsReady) "GPS on" else "GPS unavailable", if (gpsReady) Teal else Red)
+                StatusChip(if (warming) "Preparing GPS…" else if (gpsReady) "GPS on" else "GPS unavailable", if (gpsReady) Teal else Red)
             }
         }
         if (!ui.rideNotificationsEnabled) item {
