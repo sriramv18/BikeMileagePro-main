@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
@@ -359,7 +360,7 @@ private fun MileageTheme(content: @Composable () -> Unit) {
 
 private enum class Screen(val label: String) {
     HOME("Dashboard"), VEHICLE("Vehicle"), TRIPS("Trips"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel"),
-    TRIP_DETAILS("Trip details"), TRIP_MAP("Trip map"), ANALYTICS("Ride analytics")
+    TRIP_DETAILS("Trip details"), TRIP_MAP("Trip map"), ANALYTICS("Reports")
 
 }
 
@@ -368,6 +369,7 @@ private fun MileageApp(env: Env) {
     val ui = env.ui
     val db = env.db
     var selected by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var rideFromHome by rememberSaveable { mutableStateOf(false) }
     var selectedTripId by rememberSaveable { mutableStateOf<Long?>(null) }
     var liveMapTripUid by rememberSaveable { mutableStateOf<String?>(null) }
     val tripListState = rememberLazyListState()
@@ -419,7 +421,8 @@ private fun MileageApp(env: Env) {
         selected = when (selected) {
             Screen.ADD_FUEL -> Screen.FUEL
             Screen.SETTINGS -> settingsReturn
-            Screen.TRIP_DETAILS, Screen.TRIP_MAP -> Screen.TRIPS
+            Screen.TRIP_DETAILS -> if (rideFromHome) Screen.HOME else Screen.TRIPS
+            Screen.TRIP_MAP -> Screen.TRIPS
             else -> Screen.HOME
         }
     }
@@ -463,7 +466,7 @@ private fun MileageApp(env: Env) {
                         env.context, fuels, trips, intervals, tripMileage,
                         activeTrip = ui.live.takeIf { it.state != TripState.IDLE && it.vehicleId == vehicle.id },
                         tank = tank, onTank = openTank, vehicleName = vehicle.name, onTrips = { selected = Screen.TRIPS },
-                        onFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }, onVehicle = { selected = Screen.VEHICLE }, onAnalytics = { selected = Screen.ANALYTICS }
+                        onFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }, onRide = { id -> rideFromHome = true; selectedTripId = id; selected = Screen.TRIP_DETAILS }, onAnalytics = { selected = Screen.ANALYTICS }
                     )
                     Screen.ANALYTICS -> RideAnalyticsScreen(fuels, trips, intervals, tripMileage)
                     Screen.VEHICLE -> VehicleScreen(
@@ -471,8 +474,8 @@ private fun MileageApp(env: Env) {
                     )
                     Screen.TRIPS -> TripsScreen(
                         appEnv, vehicle, trips, tripMileage, tripListState,
-                        onOpenTrip = { id -> selectedTripId = id; selected = Screen.TRIP_DETAILS },
-                        onOpenMap = { liveMapTripUid = ui.live.uid; selected = Screen.TRIP_MAP }
+                        onOpenTrip = { id -> rideFromHome = false; selectedTripId = id; selected = Screen.TRIP_DETAILS },
+                        onOpenMap = { rideFromHome = false; liveMapTripUid = ui.live.uid; selected = Screen.TRIP_MAP }
                     )
                     Screen.TRIP_DETAILS -> {
                         val trip = remember(vehicle.id, selectedTripId, version) { selectedTripId?.let { db.tripDetails(vehicle.id, it) } }
@@ -537,23 +540,17 @@ private fun DashboardHeader(
     vehicles: List<Vehicle>, current: Vehicle, onPick: (Vehicle) -> Unit, onSettings: () -> Unit
 ) {
     var showVehicles by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
-            Text("MotorPulse", Modifier.weight(1f), color = White, fontSize = 20.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            HeaderIcon(onClick = onSettings) { Icon(Icons.Default.SettingsIcon, contentDescription = "Settings") }
-        }
-        Box(Modifier.fillMaxWidth()) {
-            Surface(
-                onClick = { showVehicles = true }, modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp), color = Panel2, border = BorderStroke(1.dp, CardBorder)
-            ) {
-                Row(Modifier.padding(horizontal = 13.dp).heightIn(min = 48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = White)
-                    Text(current.name, Modifier.weight(1f), color = White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(androidx.compose.ui.res.painterResource(R.drawable.motorpulse_mark), null,
+            modifier = Modifier.size(34.dp).then(Modifier.graphicsLayer { scaleX = 1.65f; scaleY = 1.65f }), tint = TripAccent)
+        Text("MotorPulse", Modifier.weight(1.2f), color = White, fontSize = 18.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f)) {
+            Surface(onClick = { showVehicles = true }, shape = RoundedCornerShape(24.dp),
+                color = Panel2, border = BorderStroke(1.dp, CardBorder)) {
+                Row(Modifier.padding(start = 10.dp, end = 4.dp).heightIn(min = 42.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(current.name, Modifier.weight(1f), color = White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(Icons.Default.ArrowDropDown, contentDescription = "Switch vehicle", tint = White)
                 }
             }
@@ -566,6 +563,7 @@ private fun DashboardHeader(
                 }
             }
         }
+        HeaderIcon(onClick = onSettings) { Icon(Icons.Default.SettingsIcon, contentDescription = "Settings") }
     }
 }
 

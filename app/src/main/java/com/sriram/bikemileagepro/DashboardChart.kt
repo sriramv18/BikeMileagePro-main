@@ -56,7 +56,7 @@ internal fun ChartMetric.chartValue(value: Double): String {
 
 @Composable
 internal fun DashboardChart(
-    buckets: List<ChartBucket>, metric: ChartMetric, display: ChartDisplay, color: Color
+    buckets: List<ChartBucket>, metric: ChartMetric, display: ChartDisplay, color: Color, compact: Boolean = false
 ) {
     var selected by remember(buckets) { mutableIntStateOf(buckets.lastIndex) }
     val peak = buckets.maxOf { it.value }
@@ -87,7 +87,7 @@ internal fun DashboardChart(
     val axisLabels = (0..tickCount).map { axisLabel(it * tick) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Canvas(
-            Modifier.fillMaxWidth().height(216.dp)
+            Modifier.fillMaxWidth().height(if (compact) 142.dp else 216.dp)
                 .background(Ink.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                 .pointerInput(buckets) {
                     detectTapGestures {
