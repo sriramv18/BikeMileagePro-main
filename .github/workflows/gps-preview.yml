@@ -2,7 +2,7 @@ name: MotorPulse preview
 on:
   workflow_dispatch:
   push:
-    branches: ['fix/gps-fused-recovery', 'feature/motorpulse-virtual-tank', 'fix/core-gps-engine-v1.1.21', 'feature/ride-map-leg-speed', 'fix/apk-update-1.1.24']
+    branches: ['feature/motorpulse-updates', 'fix/gps-fused-recovery', 'feature/motorpulse-virtual-tank', 'fix/core-gps-engine-v1.1.21', 'feature/ride-map-leg-speed', 'fix/apk-update-1.1.24']
 
 permissions:
   contents: read
@@ -39,9 +39,15 @@ jobs:
           metadata="$("$build_tools/aapt" dump badging "$apk")"
           [[ "$metadata" == "package: name='com.sriram.bikemileagepro.preview' "* ]]
           mkdir -p verified
-          cp "$apk" verified/MotorPulse-1.1.28-preview.apk
+          cp "$apk" verified/MotorPulse-1.1.29-preview.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MotorPulse-1.1.28-gps-preview
+          name: MotorPulse-1.1.29-gps-preview
           path: verified/*.apk
           if-no-files-found: error
+
+      - name: Compile updater variant without publishing or using signing secrets
+        env:
+          BIKE_MILEAGE_TEST_APK: 'true'
+          MOTORPULSE_CODE: '10001'
+        run: gradle --no-daemon :app:assembleDebug

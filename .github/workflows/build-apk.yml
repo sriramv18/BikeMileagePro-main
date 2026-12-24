@@ -1,4 +1,4 @@
-name: Build Bike Mileage Pro Native Android APK
+name: Build MotorPulse Android APK
 
 on:
   workflow_dispatch:
@@ -96,6 +96,10 @@ jobs:
           fi
           echo "ANDROID_SIGNING_KEYSTORE=$key_path" >> "$GITHUB_ENV"
 
+      - name: Assign increasing testing build number
+        if: env.BIKE_MILEAGE_TEST_APK == 'true'
+        run: echo "MOTORPULSE_CODE=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
       - name: Build debug APK
         run: gradle --no-daemon clean testDebugUnitTest assembleDebug
         env:
@@ -114,6 +118,9 @@ jobs:
           package_line="$(head -n 1 <<< "$metadata")"
           echo "$package_line"
           [[ "$package_line" == "package: name='$EXPECTED_PACKAGE' "* ]]
+          if [[ -n "${MOTORPULSE_CODE:-}" ]]; then
+            [[ "$package_line" == *"versionCode='$MOTORPULSE_CODE'"* ]]
+          fi
           mkdir -p verified
           cp "$apk" "verified/$BIKE_MILEAGE_APK_ARTIFACT.apk"
 
@@ -125,3 +132,36 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: motorpulse-testing-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BikeMileagePro-signed-update
+      - name: Publish signed testing APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          code=$((10000 + GITHUB_RUN_NUMBER))
+          tag="mp-testing-$code"
+          head=$(gh api "repos/$GH_REPO/commits/master" --jq .sha)
+          [[ "$head" == "$GITHUB_SHA" ]] || exit 0
+          mv BikeMileagePro-signed-update.apk MotorPulse-testing.apk
+          hash=$(sha256sum MotorPulse-testing.apk | cut -d' ' -f1)
+          printf 'MotorPulse testing build %s\n\n' "$code" > notes
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA" --jq '.commit.message[0:450]' >> notes
+          printf '\nSHA256: %s\n' "$hash" >> notes
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "This build already exists. Push a new commit to publish another build."
+            exit 0
+          fi
+          gh release create "$tag" MotorPulse-testing.apk --target "$GITHUB_SHA" --latest \
+            --title "MotorPulse testing build $code" --notes-file notes
