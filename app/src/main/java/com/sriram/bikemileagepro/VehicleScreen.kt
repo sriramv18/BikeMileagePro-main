@@ -303,23 +303,42 @@ private fun VehicleArt(vehicle: Vehicle, kind: String, prefs: android.content.Sh
             prefs.edit().putString(key, path).apply()
         }
     }
-    val photo by produceState<android.graphics.Bitmap?>(null, path) {
+    var expanded by remember(path) { mutableStateOf(false) }
+    var failed by remember(path) { mutableStateOf(false) }
+    val photo by produceState<GaragePhoto?>(null, path) {
         value = null
-        val uri = path?.let { android.net.Uri.parse(it) } ?: return@produceState
+        val source = path ?: return@produceState
+        val uri = android.net.Uri.parse(source)
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val resolver = context.contentResolver
-                if (android.os.Build.VERSION.SDK_INT >= 29)
-                    resolver.loadThumbnail(uri, android.util.Size(1024, 600), null)
-                else {
-                    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
-                    resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
-                    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1200) options.inSampleSize *= 2
-                    options.inJustDecodeBounds = false
-                    resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
+                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true; inSampleSize = 1 }
+                resolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
+                val w = options.outWidth
+                val h = options.outHeight
+                require(w > 0 && h > 0)
+                val orientation = runCatching {
+                    resolver.openInputStream(uri)?.use {
+                        android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+                    }
+                }.getOrNull() ?: 1
+                while (maxOf(w, h) / options.inSampleSize > 1600) options.inSampleSize *= 2
+                options.inJustDecodeBounds = false
+                val raw = requireNotNull(resolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, options)
+                })
+                val transform = android.graphics.Matrix()
+                when (orientation) {
+                    3, 4 -> transform.postRotate(180f)
+                    5, 6 -> transform.postRotate(90f)
+                    7, 8 -> transform.postRotate(-90f)
                 }
+                if (orientation in listOf(2, 4, 5, 7)) transform.postScale(-1f, 1f)
+                val image = android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, transform, true)
+                if (orientation in 5..8) GaragePhoto(source, image, h, w) else GaragePhoto(source, image, w, h)
             }.getOrNull()
         }
+        failed = value == null
     }
     val colour = mapOf("red" to 0xFFC83B44, "blue" to 0xFF2876DA, "black" to 0xFF222831,
         "white" to 0xFFFDFDFD, "silver" to 0xFFB7C2CC, "grey" to 0xFF747F89, "gray" to 0xFF747F89,
@@ -328,15 +347,33 @@ private fun VehicleArt(vehicle: Vehicle, kind: String, prefs: android.content.Sh
     val paint = colour ?: Teal
     ScreenCard {
         Column {
-            val bitmap = photo
-            if (bitmap != null && path != null) Image(bitmap.asImageBitmap(), vehicle.name,
-                Modifier.fillMaxWidth().height(176.dp), contentScale = ContentScale.Fit)
+            val loaded = photo?.takeIf { it.source == path }
+            if (loaded != null) {
+                val bitmap = loaded.bitmap
+                Image(bitmap.asImageBitmap(), vehicle.name, Modifier.fillMaxWidth().heightIn(max = 320.dp)
+                    .aspectRatio(bitmap.width.toFloat() / bitmap.height).clickable { expanded = true },
+                    contentScale = ContentScale.Fit)
+                CardLabel("${loaded.width} × ${loaded.height} px · Tap to enlarge")
+                if (expanded) androidx.compose.ui.window.Dialog(onDismissRequest = { expanded = false },
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+                    Box(Modifier.fillMaxSize().background(Color.Black).clickable { expanded = false }) {
+                        Image(bitmap.asImageBitmap(), vehicle.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        TextButton(onClick = { expanded = false }, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding()
+                            .background(Color.Black.copy(alpha = 0.65f))) { Text("Close", color = Color.White) }
+                    }
+                }
+            }
             else Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.linearGradient(
                 listOf(if (paint == Color.White || paint == Color(0xFFFDFDFD)) Color.DarkGray else Color.LightGray,
                     if (paint == Color(0xFF222831)) Color.White else Color.Gray))), contentAlignment = Alignment.Center) {
                 Icon(garageIcon(kind),
                     kind, Modifier.size(114.dp), tint = paint)
             }
+            if (loaded == null) CardLabel(when {
+                path == null -> "Suggested photo size 1200 × 675 px"
+                failed -> "Cannot open photo. Tap Change to choose another."
+                else -> "Loading photo…"
+            })
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(listOf(kind, vehicle.variant).filter { it.isNotBlank() }.joinToString(" · "), Modifier.weight(1f), color = White, fontSize = 13.sp)
                 TextButton(onClick = { picker.launch(arrayOf("image/*")) }) { Text(if (path == null) "Add photo" else "Change") }
@@ -345,3 +382,5 @@ private fun VehicleArt(vehicle: Vehicle, kind: String, prefs: android.content.Sh
         }
     }
 }
+
+private data class GaragePhoto(val source: String, val bitmap: android.graphics.Bitmap, val width: Int, val height: Int)

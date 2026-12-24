@@ -198,6 +198,7 @@ internal fun TripsScreen(
                                 placeLabel(trip.endPlace, trip.endLat, trip.endLon),
                             color = Muted, fontSize = 12.sp, maxLines = 2
                         )
+                        CardLabel(readRideCategory(context, trip))
                         Text("Max ${trip.maxSpeed.toInt()} km/h · ${trip.durationMinutes} min · ${trip.quality}", color = Muted, fontSize = 12.sp)
                         trip.idleSeconds?.let { Text("Idle ${idleLabel(it)}", color = Muted, fontSize = 12.sp) }
                         trip.ascentMeters?.let { StatusChip("▲ ${fmt(it, 0)} m", Teal) }
@@ -226,7 +227,8 @@ private fun elevationLabel(ascent: Double?, descent: Double?): String? =
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?, consumed: Double?, onDeleted: () -> Unit) {
-    var rideCategory by remember(trip.id) { mutableStateOf(readRideCategory(env.context, trip)) }
+    var choice by remember(trip.id) { mutableStateOf(rideChoice(env.context, trip)) }
+    val category = if (choice == "Auto") estimateCategory(trip) else choice
     var startPlace by remember(trip.id) { mutableStateOf(trip.startPlace) }
     var endPlace by remember(trip.id) { mutableStateOf(trip.endPlace) }
     var editFuel by remember(trip.id) { mutableStateOf(false) }
@@ -288,6 +290,16 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
                 Box(Modifier.width(1.dp).height(32.dp).background(TripEdge))
                 TripStat("Idle", if (trip.idleSeconds == null && trip.stops.isEmpty()) "—" else idleLabel(idle.totalSeconds))
             }
+            CardLabel("Ride type · $category" + if (choice == "Auto") " (automatic estimate)" else " (manual)")
+            ScreenSegments(listOf("Auto", "City", "Highway", "Mixed", "Unclassified"), choice, { it }) { picked ->
+                env.context.getSharedPreferences("ride_categories", Context.MODE_PRIVATE).edit()
+                    .putString(categoryKey(trip), picked).apply()
+                choice = picked
+                env.bump()
+            }
+            if (choice == "Auto") CardLabel(if (category == "Unclassified")
+                "Insufficient movement data. Choose a ride type above."
+                else "Based on moving speed and idle time. Select a type to override.")
             RideTimeline(visibleStops, trip.distanceKm, stopNames, movingMs = trip.movingMs, otherIdleSeconds = idle.otherSeconds,
                 startName = startPlace.ifBlank { "Start" }, endName = endPlace.ifBlank { "End" },
                 onStopSelected = { selectedStop = if (selectedStop == it) null else it }
@@ -300,11 +312,6 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
                 CardLabel(trip.date)
                 Text("From: " + startPlace.ifBlank { "Start marker" }, color = White)
                 Text("To: " + endPlace.ifBlank { "End marker" }, color = White)
-                CardLabel("Ride type")
-                ScreenSegments(listOf("City", "Highway", "Mixed", "Unclassified"), rideCategory, { it }) { category ->
-                    rideCategory = category
-                    env.context.getSharedPreferences("ride_categories", Context.MODE_PRIVATE).edit().putString(trip.uid, category).apply()
-                }
                 if (trip.totalMs > 0) {
                     CardLabel("GPS ${trip.quality} · Total ${formatDuration(trip.totalMs)}")
                     CardLabel("Moving ${formatDuration(trip.movingMs)} · Paused ${formatDuration(trip.pausedMs)} · Unknown ${formatDuration(trip.unknownMs)}")
@@ -535,9 +542,24 @@ private fun FullMapPanel(
 }
 
 
+private fun categoryKey(t: TripRecord) = "ride:${t.vehicleId}:${t.id}:${t.uid}"
+
+private fun rideChoice(context: Context, trip: TripRecord): String {
+    val prefs = context.getSharedPreferences("ride_categories", Context.MODE_PRIVATE)
+    val saved = prefs.getString(categoryKey(trip), null)
+        ?: trip.uid.takeIf { it.isNotBlank() }?.let { prefs.getString(it, null) }
+    return saved?.takeIf { it in listOf("City", "Highway", "Mixed", "Unclassified") } ?: "Auto"
+}
+
+private fun estimateCategory(trip: TripRecord): String {
+    val idle = trip.idleSeconds ?: 0L
+    val moving = trip.movingMs.takeIf { it > 0 } ?: if (trip.quality == "LEGACY")
+        ((trip.activeSeconds ?: trip.durationMinutes * 60L) - idle).coerceAtLeast(0L) * 1000L else 0L
+    return RidePattern.estimate(trip.distanceKm, moving, idle, trip.quality)
+}
+
 private fun readRideCategory(context: Context, trip: TripRecord): String =
-    context.getSharedPreferences("ride_categories", Context.MODE_PRIVATE)
-        .getString(trip.uid, "Unclassified")?.takeIf { it in listOf("City", "Highway", "Mixed", "Unclassified") } ?: "Unclassified"
+    rideChoice(context, trip).let { if (it == "Auto") estimateCategory(trip) else it }
 
 @Composable
 private fun TripDistributionCard(context: Context, trips: List<TripRecord>) {
@@ -581,7 +603,7 @@ private fun TripDistributionCard(context: Context, trips: List<TripRecord>) {
                     }
                 }
             }
-            CardLabel(if (total <= 0) "Record a ride to see distribution." else "Based on recorded distance and ride types selected in trip details.")
+            CardLabel(if (total <= 0) "Record a ride to see distribution." else "Distance by ride type · includes automatic estimates and manual selections.")
         }
     }
 }
