@@ -125,7 +125,7 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
         item {
             Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("REPORT CHART DEFAULTS", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("REPORT CHART DEFAULTS", color = Teal, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Text("Default chart metric", color = Muted, fontSize = 12.sp)
                     PrefDropdown(metric.label, ChartMetric.entries.map { it.label }) { label ->
                         metric = ChartMetric.entries.first { it.label == label }
@@ -141,7 +141,7 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
                         display = ChartDisplay.entries.first { it.label == label }
                         prefs.edit().putString("chart_display", display.name).apply()
                     }
-                    Text("These defaults are saved and applied the next time you open Reports.", color = Muted, fontSize = 10.sp)
+                    Text("These defaults are saved and applied the next time you open Reports.", color = Muted, fontSize = 12.sp)
                 }
             }
         }
@@ -184,7 +184,7 @@ private fun SettingsRow(title: String, value: String, onClick: (() -> Unit)? = n
 private fun PrefDropdown(value: String, options: List<String>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { expanded = true }) {
+        OutlinedButton(onClick = { expanded = true }, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
             Text(value)
             Spacer(Modifier.width(8.dp))
             Text("▾")

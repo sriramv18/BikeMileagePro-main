@@ -3,11 +3,11 @@ package com.sriram.bikemileagepro
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,10 +35,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal var darkAppearance by mutableStateOf(false)
-internal val Ink: Color get() = if (darkAppearance) Color(0xFF071321) else Color(0xFFF3FAF7)
-internal val Panel: Color get() = if (darkAppearance) Color(0xFF10243A) else Color(0xFFE6F4EE)
+internal val Ink: Color get() = if (darkAppearance) Color(0xFF081827) else Color(0xFFF3FAF7)
+internal val Panel: Color get() = if (darkAppearance) Color(0xFF10243A) else Color(0xFFFFFFFF)
 internal val Panel2: Color get() = if (darkAppearance) Color(0xFF132C45) else Color(0xFFE6F4EE)
-internal val Teal: Color get() = if (darkAppearance) Color(0xFF0788F5) else Color(0xFF0F5E4E)
+internal val Teal: Color get() = if (darkAppearance) Color(0xFF20E6D5) else Color(0xFF006957)
 internal val Muted: Color get() = if (darkAppearance) Color(0xFFA0B3C8) else Color(0xFF5B6B66)
 internal val White: Color get() = if (darkAppearance) Color(0xFFF5F8FF) else Color(0xFF1F2A27)
 internal val Orange: Color get() = if (darkAppearance) Color(0xFFFFB84D) else Color(0xFF926000)
@@ -112,7 +112,7 @@ internal fun EmptyState(title: String, subtitle: String) {
             Icon(Icons.Default.Speed, tint = Teal, contentDescription = null, modifier = Modifier.size(30.dp))
             Spacer(Modifier.height(8.dp))
             Text(title, color = White, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Muted, fontSize = 11.sp)
+            Text(subtitle, color = Muted, fontSize = 12.sp)
         }
     }
 }
@@ -120,26 +120,42 @@ internal fun EmptyState(title: String, subtitle: String) {
 @Composable
 internal fun StatusChip(text: String, color: Color) {
     Surface(color = color.copy(alpha = 0.16f), shape = RoundedCornerShape(50)) {
-        Text(text, Modifier.padding(horizontal = 11.dp, vertical = 6.dp), color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(text, Modifier.padding(horizontal = 11.dp, vertical = 6.dp), color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 internal fun DarkField(label: String, value: String, onValue: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(label, color = Muted, fontSize = 11.sp)
-        OutlinedTextField(
-            value = value, onValueChange = onValue, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Teal, unfocusedBorderColor = CardBorder,
-                focusedTextColor = White, unfocusedTextColor = White,
-                cursorColor = Teal, focusedLabelColor = Teal,
-                unfocusedContainerColor = NavigationPanel,
-                focusedContainerColor = NavigationPanel
-            )
-        )
+    val symbol = when {
+        label.contains("year", true) || label.contains("date", true) -> Icons.Default.DateRange
+        label.contains("colour", true) -> Icons.Default.Palette
+        label.contains("model", true) -> Icons.Default.Garage
+        label.contains("registration", true) -> Icons.Default.Badge
+        label.contains("price", true) -> Icons.Default.CurrencyRupee
+        label.contains("km", true) || label.contains("odometer", true) -> Icons.Default.Speed
+        label.contains("service", true) -> Icons.Default.Build
+        else -> Icons.Default.LocalGasStation
     }
+    val unit = label.substringAfterLast("(", "").substringBefore(")").takeIf {
+        it in listOf("km", "L", "km/L", "₹/L")
+    }
+    val invalid = keyboard == KeyboardType.Decimal && value.isNotBlank() &&
+        value.trim().replace(',', '.').toDoubleOrNull()?.let { it.isFinite() && it >= 0 } != true
+    OutlinedTextField(
+        value = value, onValueChange = onValue, modifier = Modifier.fillMaxWidth(),
+        label = { Text(if (unit == null) label else label.substringBeforeLast(" (")) },
+        leadingIcon = { Icon(symbol, null, tint = if (invalid) Red else Teal) },
+        suffix = if (unit != null) ({ Text(unit) }) else null,
+        isError = invalid, supportingText = if (invalid) ({ Text("Enter a valid number") }) else null,
+        textStyle = MaterialTheme.typography.bodyLarge,
+        shape = RoundedCornerShape(15.dp), singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Teal, unfocusedBorderColor = Muted.copy(alpha = .62f),
+            focusedTextColor = White, unfocusedTextColor = White,
+            cursorColor = Teal, focusedLabelColor = Teal, unfocusedLabelColor = Muted,
+            unfocusedContainerColor = NavigationPanel, focusedContainerColor = NavigationPanel)
+    )
 }
 
 /** Offline route preview drawn on a Canvas. No map key or network needed. */

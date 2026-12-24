@@ -365,11 +365,16 @@ private fun MileageTheme(content: @Composable () -> Unit) {
         labelMedium = default.labelMedium.copy(fontFamily = AppFont),
         labelSmall = default.labelSmall.copy(fontFamily = AppFont)
     )
-    MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    MaterialTheme(colorScheme = colors.copy(primaryContainer = Panel2, onPrimaryContainer = White,
+        secondaryContainer = Panel2, onSecondaryContainer = White, surfaceTint = Teal,
+        surfaceContainer = Panel, surfaceContainerHigh = Panel2, surfaceContainerHighest = Panel2,
+        surfaceContainerLow = NavigationPanel, surfaceContainerLowest = NavigationPanel),
+        shapes = Shapes(small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(22.dp)),
+        typography = typography, content = content)
 }
 
 private enum class Screen(val label: String) {
-    HOME("Dashboard"), VEHICLE("Vehicle"), TRIPS("Trips"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel"),
+    HOME("Dashboard"), VEHICLE("Garage"), MORE("More"), SERVICE("Maintenance"), TRIPS("Trips"), FUEL("Fuel"), SETTINGS("Settings"), ADD_FUEL("Add fuel"),
     TRIP_DETAILS("Trip details"), TRIP_MAP("Trip map"), ANALYTICS("Reports")
 
 }
@@ -429,6 +434,7 @@ private fun MileageApp(env: Env) {
     }
     val closeScreen = {
         selected = when (selected) {
+            Screen.SERVICE -> Screen.MORE
             Screen.ADD_FUEL -> Screen.FUEL
             Screen.SETTINGS -> settingsReturn
             Screen.TRIP_DETAILS -> if (rideFromHome) Screen.HOME else Screen.TRIPS
@@ -472,6 +478,8 @@ private fun MileageApp(env: Env) {
                 }
                 if (selected == Screen.TRIPS && (!ui.hasLocationPermission || !ui.locationEnabled)) LocationBanner(env)
                 when (selected) {
+                    Screen.MORE -> MorePanel({ selected = Screen.SERVICE }, { selected = Screen.ANALYTICS }, openSettings)
+                    Screen.SERVICE -> key(vehicle.id) { ServicePanel(appEnv, vehicle, details, fuels) }
                     Screen.HOME -> DashboardScreen(
                         env.context, fuels, trips, intervals, tripMileage,
                         activeTrip = ui.live.takeIf { it.state != TripState.IDLE && it.vehicleId == vehicle.id },
@@ -480,7 +488,7 @@ private fun MileageApp(env: Env) {
                     )
                     Screen.ANALYTICS -> RideAnalyticsScreen(fuels, trips, intervals, tank)
                     Screen.VEHICLE -> VehicleScreen(
-                        appEnv, vehicles, vehicle, details, overall, fuels, tank.profile, openTank, onSelect = { vehicleId = it }
+                        appEnv, vehicles, vehicle, details, overall, fuels, tank.profile, version, openTank, onSelect = { vehicleId = it }
                     )
                     Screen.TRIPS -> TripsScreen(
                         appEnv, vehicle, trips, tripMileage, tripListState,
@@ -515,7 +523,8 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
         Screen.HOME to Icons.Default.Home,
         Screen.VEHICLE to Icons.Default.Garage,
         Screen.TRIPS to Icons.Default.Route,
-        Screen.FUEL to Icons.Default.LocalGasStation
+        Screen.FUEL to Icons.Default.LocalGasStation,
+        Screen.MORE to Icons.Default.MoreVert
     )
     Surface(color = NavigationPanel, border = BorderStroke(1.dp, CardBorder)) {
         Box(
@@ -524,7 +533,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
         ) {
             Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(min = 62.dp)) {
                 entries.forEach { (screen, icon) ->
-                    val active = screen == selected || (selected == Screen.TRIP_DETAILS && screen == Screen.TRIPS)
+                    val active = screen == selected || (screen == Screen.MORE && selected == Screen.SERVICE) || (selected == Screen.TRIP_DETAILS && screen == Screen.TRIPS)
                     val tint = if (active && selected == Screen.TRIP_DETAILS) TripAccent else if (active) Teal else Muted
                     Column(
                         Modifier.weight(1f).heightIn(min = 62.dp)
@@ -536,7 +545,7 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
                         Box(Modifier.background(if (active && selected == Screen.TRIP_DETAILS) androidx.compose.ui.graphics.SolidColor(TripAccent) else if (active) PrimaryGradient else androidx.compose.ui.graphics.SolidColor(NavigationPanel), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
                             Icon(icon, contentDescription = null, tint = if (active && selected == Screen.TRIP_DETAILS) Ink else if (active) AccentInk else tint, modifier = Modifier.size(25.dp))
                         }
-                        Text(if (screen == Screen.HOME) "Home" else screen.label, color = tint, fontSize = 11.sp, maxLines = 1,
+                        Text(if (screen == Screen.HOME) "Home" else screen.label, color = tint, fontSize = 12.sp, maxLines = 1,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
@@ -588,15 +597,15 @@ private fun TopHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val showBack = screen in listOf(Screen.SETTINGS, Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP, Screen.ANALYTICS)
+        val showBack = screen in listOf(Screen.SERVICE, Screen.SETTINGS, Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP, Screen.ANALYTICS)
         if (showBack) {
             HeaderIcon(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = if (screen == Screen.TRIP_DETAILS) TripAccent else LocalContentColor.current) }
         }
         Text(
-            screen.label, Modifier.weight(1f), color = White, fontSize = 24.sp, lineHeight = 29.sp,
+            screen.label, Modifier.weight(1f), color = White, fontSize = if (screen == Screen.SERVICE) 18.sp else 22.sp, lineHeight = 29.sp,
             fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
         )
-        if (screen == Screen.TRIPS) {
+        if (screen == Screen.TRIPS || screen == Screen.SERVICE) {
             Box(Modifier.fillMaxWidth(0.33f)) {
                 Surface(onClick = { open = true }, shape = CircleShape, color = Panel, border = BorderStroke(1.dp, CardBorder)) {
                     Row(

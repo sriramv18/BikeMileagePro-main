@@ -196,17 +196,17 @@ internal fun TripsScreen(
                         Text(
                             placeLabel(trip.startPlace, trip.startLat, trip.startLon) + "  →  " +
                                 placeLabel(trip.endPlace, trip.endLat, trip.endLon),
-                            color = Muted, fontSize = 10.sp, maxLines = 2
+                            color = Muted, fontSize = 12.sp, maxLines = 2
                         )
-                        Text("Max ${trip.maxSpeed.toInt()} km/h · ${trip.durationMinutes} min · ${trip.quality}", color = Muted, fontSize = 10.sp)
-                        trip.idleSeconds?.let { Text("Idle ${idleLabel(it)}", color = Muted, fontSize = 10.sp) }
+                        Text("Max ${trip.maxSpeed.toInt()} km/h · ${trip.durationMinutes} min · ${trip.quality}", color = Muted, fontSize = 12.sp)
+                        trip.idleSeconds?.let { Text("Idle ${idleLabel(it)}", color = Muted, fontSize = 12.sp) }
                         trip.ascentMeters?.let { StatusChip("▲ ${fmt(it, 0)} m", Teal) }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(fmt(trip.distanceKm, 2) + " km", color = Teal, fontWeight = FontWeight.Bold)
                         if (m != null) {
                             Text(fmt(m.kmPerL, 1) + " km/L", color = Green, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            Text(m.source, color = Muted, fontSize = 9.sp)
+                            Text(m.source, color = Muted, fontSize = 12.sp)
                         }
                     }
                 }
@@ -320,12 +320,12 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (trip.startLat != null && trip.startLon != null) {
                         TextButton(onClick = { env.actions.openMap(trip.startLat, trip.startLon, "Trip start") }) {
-                            Text("OPEN START IN MAPS", color = Teal, fontSize = 11.sp)
+                            Text("OPEN START IN MAPS", color = Teal, fontSize = 12.sp)
                         }
                     }
                     if (trip.endLat != null && trip.endLon != null) {
                         TextButton(onClick = { env.actions.openMap(trip.endLat, trip.endLon, "Trip end") }) {
-                            Text("OPEN END", color = Teal, fontSize = 11.sp)
+                            Text("OPEN END", color = Teal, fontSize = 12.sp)
                         }
                     }
                 }
@@ -359,7 +359,7 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
                 TextButton(onClick = { editFuel = !editFuel }) { Text(if (editFuel) "Cancel" else "Correct measured fuel") }
                 if (editFuel) {
                 DarkField("Actual fuel used on this trip (litres, optional)", fuelText, { fuelText = it }, KeyboardType.Decimal)
-                fuelError?.let { Text(it, color = Red, fontSize = 11.sp) }
+                fuelError?.let { Text(it, color = Red, fontSize = 12.sp) }
                 OutlinedButton(onClick = {
                     val trimmed = fuelText.trim()
                     if (trimmed.isEmpty()) {
@@ -372,7 +372,7 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
                 }, modifier = Modifier.fillMaxWidth()) { Text("SAVE FUEL USED", color = Teal) }
                 Text(
                     "Use only fuel consumed on this ride. A full-tank refill can cover several trips.",
-                    color = Muted, fontSize = 10.sp
+                    color = Muted, fontSize = 12.sp
                 )
                 }
                 TextButton(onClick = { confirmDelete = true }) { Text("Delete trip", color = Red) }
@@ -575,8 +575,8 @@ private fun TripDistributionCard(context: Context, trips: List<TripRecord>) {
                     categories.forEachIndexed { index, category ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Box(Modifier.size(10.dp).clip(CircleShape).background(colors[index]))
-                            Text(category, Modifier.weight(1f), color = White, fontSize = 11.sp)
-                            Text(if (total > 0) fmt(distances[index] / total * 100, 0) + "%" else "—", color = White, fontSize = 11.sp)
+                            Text(category, Modifier.weight(1f), color = White, fontSize = 12.sp)
+                            Text(if (total > 0) fmt(distances[index] / total * 100, 0) + "%" else "—", color = White, fontSize = 12.sp)
                         }
                     }
                 }
@@ -679,10 +679,10 @@ private fun SpeedBadge(speed: Double?, label: String, modifier: Modifier = Modif
     Column(modifier.sizeIn(minWidth = diameter, minHeight = diameter)
         .background(Color(0xFF006B58), CircleShape).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        if (label != "Avg") Text(label, color = Color.White, fontSize = 10.sp, lineHeight = 11.sp)
+        if (label != "Avg") Text(label, color = Color.White, fontSize = 12.sp, lineHeight = 11.sp)
         Text(speed?.let { fmt(it, 0) } ?: "—", color = Color.White, fontSize = 16.sp,
             lineHeight = 18.sp, fontWeight = FontWeight.Bold)
-        Text("km/h", color = Color.White, fontSize = 9.sp, lineHeight = 11.sp)
+        Text("km/h", color = Color.White, fontSize = 12.sp, lineHeight = 11.sp)
     }
 }
 

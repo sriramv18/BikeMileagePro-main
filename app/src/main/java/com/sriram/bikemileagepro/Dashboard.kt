@@ -64,7 +64,7 @@ internal fun DashboardScreen(
                     if (i > 0) HorizontalDivider(color = CardBorder)
                     Row(Modifier.fillMaxWidth().clickable { onRide(ride.id) }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("●\n○", color = TripAccent, fontSize = 11.sp, lineHeight = 15.sp)
+                        Text("●\n○", color = TripAccent, fontSize = 12.sp, lineHeight = 15.sp)
                         Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
                             val route = if (ride.startPlace.isBlank() && ride.endPlace.isBlank()) ride.date
                                 else ride.startPlace.ifBlank { "Start" } + " → " + ride.endPlace.ifBlank { "End" }
@@ -112,7 +112,17 @@ private fun Heading(title: String, link: String = "", action: () -> Unit = {}) {
 @Composable
 private fun Stats(vararg cells: Pair<String, String>) {
     ScreenCard {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 12.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 320.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                cells.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(label, Modifier.weight(1f), color = Muted)
+                        Text(value, Modifier.weight(1f), color = White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 12.dp)) {
             cells.forEachIndexed { i, cell ->
                 if (i > 0) VerticalDivider(color = CardBorder)
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -129,6 +139,7 @@ private fun Stats(vararg cells: Pair<String, String>) {
                     Text(cell.second, color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
+        }
         }
     }
 }

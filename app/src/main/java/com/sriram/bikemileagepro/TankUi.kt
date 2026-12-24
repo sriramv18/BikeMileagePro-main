@@ -121,10 +121,7 @@ internal fun TankEditor(env: Env, id: Long, tank: TankState, details: VehicleDet
     var warning by rememberSaveable { mutableStateOf(p?.warning?.toString() ?: "2") }
     var auto by rememberSaveable { mutableStateOf(p?.automatic ?: true) }
     var error by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = dismiss, containerColor = Panel,
-        title = { Text(if (adjust) "Adjust fuel level" else "Virtual fuel tank", color = White) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FormSheet(if (adjust) "Adjust fuel level" else "Virtual fuel tank", dismiss) {
                 if (!adjust) DarkField("Capacity (L)", capacity, { capacity = it }, KeyboardType.Decimal)
                 if (levelRequired) {
                     DarkField("Fuel in tank now (L)", level, { level = it }, KeyboardType.Decimal)
@@ -149,10 +146,7 @@ internal fun TankEditor(env: Env, id: Long, tank: TankState, details: VehicleDet
                 }
                 if (riding) Text("Finish the active ride before changing the tank.", color = Orange)
                 if (error.isNotBlank()) Text(error, color = Red)
-            }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel", color = TripAccent) } },
-        confirmButton = { Button(enabled = !riding, onClick = {
+        Button(modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = !riding, onClick = {
             val cap = capacity.tankNumber() ?: 0.0
             val fuel = level.tankNumber()
             val config = TankProfile(cap, mileage.tankNumber() ?: 0.0, price.tankNumber() ?: 0.0,
@@ -170,7 +164,8 @@ internal fun TankEditor(env: Env, id: Long, tank: TankState, details: VehicleDet
                     dismiss()
                 }
             }
-        }) { Text("Save") } })
+        }) { Text("Save fuel settings") }
+    }
 }
 
 @Composable

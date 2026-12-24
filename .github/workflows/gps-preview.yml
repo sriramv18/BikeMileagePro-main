@@ -39,10 +39,10 @@ jobs:
           metadata="$("$build_tools/aapt" dump badging "$apk")"
           [[ "$metadata" == "package: name='com.sriram.bikemileagepro.preview' "* ]]
           mkdir -p verified
-          cp "$apk" verified/MotorPulse-1.1.32-preview.apk
+          cp "$apk" verified/MotorPulse-1.1.33-preview.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MotorPulse-1.1.32-gps-preview
+          name: MotorPulse-1.1.33-gps-preview
           path: verified/*.apk
           if-no-files-found: error
 

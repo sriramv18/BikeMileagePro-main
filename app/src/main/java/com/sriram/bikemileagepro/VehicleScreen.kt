@@ -1,6 +1,11 @@
 package com.sriram.bikemileagepro
 
 import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -32,13 +37,13 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun VehicleScreen(
     env: Env, vehicles: List<Vehicle>, selected: Vehicle, details: VehicleDetails, overall: Double,
-    fuels: List<FuelRecord>, profile: TankProfile?, onTank: (String) -> Unit, onSelect: (Long) -> Unit
+    fuels: List<FuelRecord>, profile: TankProfile?, version: Int, onTank: (String) -> Unit, onSelect: (Long) -> Unit
 ) {
     var showAdd by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val looks = remember { env.context.getSharedPreferences("garage", Context.MODE_PRIVATE) }
     val kindKey = "type_${selected.id}"
-    val inferred = if (Regex("kia|sonet|car\\b|suv|hyundai|maruti|toyota|nexon|city\\b", RegexOption.IGNORE_CASE).containsMatchIn(selected.name)) "Car" else "Motorcycle"
+    val inferred = inferKind(selected.name)
     val kind = looks.getString(kindKey, inferred) ?: inferred
     var draftKind by remember(selected.id, kind) { mutableStateOf(kind) }
     var showEdit by remember(selected.id) { mutableStateOf(false) }
@@ -58,78 +63,43 @@ internal fun VehicleScreen(
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                vehicles.forEach { vehicle ->
-                    FilterChip(
-                        selected = vehicle.id == selected.id, onClick = { onSelect(vehicle.id) },
-                        label = { Text(vehicle.name, maxLines = 2) }, shape = RoundedCornerShape(50),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Teal, selectedLabelColor = AccentInk, containerColor = Panel
-                        )
-                    )
+            Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("+ Add vehicle") }
+        }
+        vehicles.sortedByDescending { it.id == selected.id }.forEach { car ->
+            item(key = "garage_${car.id}") {
+                val active = selected.id == car.id
+                val model = looks.getString("type_${car.id}", null) ?: inferKind(car.name)
+                val state by produceState<TankState?>(null, car.id, version) {
+                    value = withContext(Dispatchers.IO) { env.db.tankState(car.id) }
                 }
-                SuggestionChip(onClick = { showAdd = true }, label = { Text("+ Add") }, shape = RoundedCornerShape(50))
-            }
-        }
-        item {
-            ScreenCard {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp).heightIn(min = 120.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (selected.reg.isNotBlank()) CardLabel(selected.reg)
-                        Text(selected.name, color = White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
-                        val details = listOf(selected.variant, selected.year).filter { it.isNotBlank() }
-                        if (details.isNotEmpty()) CardLabel(details.joinToString(" · "))
-                        TextButton(onClick = { draftKind = kind; showEdit = !showEdit }) { Text(if (showEdit) "Close editor" else "Edit details") }
-                    }
-                    Icon(if (kind == "Car") Icons.Default.DirectionsCar else Icons.Default.TwoWheeler, contentDescription = null, tint = Teal, modifier = Modifier.size(56.dp))
-                }
-            }
-        }
-        item(key = "photo_${selected.id}") { VehicleArt(selected, kind, looks) }
-        item {
-            OutlinedButton(onClick = { onTank("setup") }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (profile == null) "Set up virtual fuel tank" else "Edit virtual fuel tank")
-            }
-        }
-        if (showEdit) item {
-            ScreenCard {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DarkField("Make and model", name, { name = it })
-                    DarkField("Manufacturing year", year, { year = it }, KeyboardType.Number)
-                    DarkField("Registration number", reg, { reg = it })
-                    ScreenSegments(listOf("Motorcycle", "Car"), draftKind, { it }) { draftKind = it }
-                    DarkField("Variant / colour", variant, { variant = it })
-                    DarkField("Current odometer (km)", odo, { odo = it }, KeyboardType.Decimal)
-                    if (profile == null) DarkField("Tank capacity (L, optional)", tank, { tank = it }, KeyboardType.Decimal)
-                    DarkField("Next service odometer (km, optional)", nextService, { nextService = it }, KeyboardType.Decimal)
-                    savedNote?.let { Text(it, color = Green, fontSize = 12.sp) }
-                    error?.let { Text(it, color = Red, fontSize = 12.sp) }
-                    Button(
-                        onClick = {
-                            val tankSize = profile?.capacity ?: positiveNumber(tank)?.takeIf { it > 0 }
-                            val serviceKm = positiveNumber(nextService)
-                            if ((tank.isNotBlank() && tankSize == null) || (nextService.isNotBlank() && serviceKm == null)) {
-                                error = "Enter a valid tank capacity or service odometer."
-                                savedNote = null
-                            } else {
-                                env.db.updateVehicle(Vehicle(selected.id, name, year, reg, variant, odo))
-                                saveVehicleDetails(env.context, selected.id, VehicleDetails(tankSize, serviceKm))
-                                looks.edit().putString(kindKey, draftKind).apply()
-                                showEdit = false
-                                android.widget.Toast.makeText(env.context, "Vehicle details saved", android.widget.Toast.LENGTH_SHORT).show()
-                                error = null
-                                env.bump()
+                Surface(shape = ScreenCardShape, color = Panel,
+                    border = BorderStroke(if (active) 2.dp else 1.dp, if (active) Teal else CardBorder)) {
+                    Column {
+                        VehicleArt(car, model, looks)
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(car.name, color = White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            CardLabel(listOf(car.year, car.reg).filter { it.isNotBlank() }.joinToString(" · "))
+                            val values = state
+                            val config = values?.profile
+                            if (values != null) {
+                                Text(listOfNotNull(values.rate.takeIf { it > 0 }?.let { "${fmt(it)} km/L · ${values.source}" },
+                                    config?.let { "${fmt(values.remaining / it.capacity * 100, 0)}% · ≈ ${fmt(values.remaining, 2)} L" })
+                                    .joinToString("    "), color = Teal, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = AccentInk)
-                    ) { Text("SAVE VEHICLE DETAILS", fontWeight = FontWeight.Bold) }
-                    if (vehicles.size > 1) {
-                        TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("DELETE THIS VEHICLE", color = Orange, fontSize = 12.sp)
+                            if (active) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = {
+                                        name = selected.name; year = selected.year; variant = selected.variant
+                                        reg = selected.reg; odo = selected.odometer; draftKind = kind
+                                        tank = details.tankLitres?.toString().orEmpty()
+                                        nextService = details.nextServiceKm?.toString().orEmpty()
+                                        error = null; showEdit = true
+                                    }, modifier = Modifier.weight(1f)) { Text("Edit details") }
+                                    Button(onClick = { onTank("setup") }, modifier = Modifier.weight(1f)) {
+                                        Text(if (profile == null) "Set up tank" else "Edit tank")
+                                    }
+                                }
+                            } else OutlinedButton(onClick = { onSelect(car.id) }, modifier = Modifier.fillMaxWidth()) { Text("Select vehicle") }
                         }
                     }
                 }
@@ -150,6 +120,47 @@ internal fun VehicleScreen(
                 )
             }
         }
+    }
+
+    if (showEdit && !confirmDelete) FormSheet("Edit vehicle", { showEdit = false }) {
+                    DarkField("Make and model", name, { name = it })
+                    YearPicker(year) { year = it }
+                    DarkField("Registration number", reg, { reg = it })
+                    KindPicker(draftKind) { draftKind = it }
+                    PaintPicker(variant) { variant = it }
+                    DarkField("Current odometer (km)", odo, { odo = it }, KeyboardType.Decimal)
+                    if (profile == null) DarkField("Tank capacity (L, optional)", tank, { tank = it }, KeyboardType.Decimal)
+                    DarkField("Next service odometer (km, optional)", nextService, { nextService = it }, KeyboardType.Decimal)
+                    savedNote?.let { Text(it, color = Green, fontSize = 12.sp) }
+                    error?.let { Text(it, color = Red, fontSize = 12.sp) }
+                    Button(
+                        onClick = {
+                            val tankSize = profile?.capacity ?: positiveNumber(tank)?.takeIf { it > 0 }
+                            val serviceKm = positiveNumber(nextService)
+                            if (name.isBlank()) error = "Enter a vehicle name."
+                            else if (odo.isNotBlank() && positiveNumber(odo) == null) error = "Check odometer."
+                            else if ((tank.isNotBlank() && tankSize == null) || (nextService.isNotBlank() && serviceKm == null)) {
+                                error = "Enter a valid tank capacity or service odometer."
+                                savedNote = null
+                            } else {
+                                env.db.updateVehicle(Vehicle(selected.id, name, year, reg, variant, odo))
+                                saveVehicleDetails(env.context, selected.id, VehicleDetails(tankSize, serviceKm))
+                                looks.edit().putString(kindKey, draftKind).apply()
+                                showEdit = false
+                                android.widget.Toast.makeText(env.context, "Vehicle details saved", android.widget.Toast.LENGTH_SHORT).show()
+                                error = null
+                                env.bump()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = AccentInk)
+                    ) { Text("Save vehicle", fontWeight = FontWeight.Bold) }
+                    if (vehicles.size > 1) {
+                        TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("DELETE THIS VEHICLE", color = Orange, fontSize = 12.sp)
+                        }
+                    }
+
     }
 
     if (showAdd) AddVehicleDialog(
@@ -174,7 +185,8 @@ internal fun VehicleScreen(
                 confirmDelete = false
                 val others = vehicles.filter { it.id != selected.id }
                 if (env.db.deleteVehicle(selected.id)) {
-                    looks.edit().remove(kindKey).remove("photo_${selected.id}").apply()
+                    showEdit = false
+                    looks.edit().remove("services_${selected.id}").remove(kindKey).remove("photo_${selected.id}").apply()
                     saveVehicleDetails(env.context, selected.id, VehicleDetails(null, null))
                     others.firstOrNull()?.let { onSelect(it.id) }
                     env.bump()
@@ -198,27 +210,73 @@ private fun AddVehicleDialog(
     var variant by remember { mutableStateOf("") }
     var odo by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("Motorcycle") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Panel,
-        title = { Text("Add vehicle", color = White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScreenSegments(listOf("Motorcycle", "Car"), type, { it }) { type = it }
-                DarkField("Make and model", name, { name = it })
-                DarkField("Manufacturing year", year, { year = it }, KeyboardType.Number)
-                DarkField("Registration number", reg, { reg = it })
-                DarkField("Variant / colour", variant, { variant = it })
-                DarkField("Current odometer (km)", odo, { odo = it }, KeyboardType.Decimal)
+    FormSheet("Add vehicle", onDismiss) {
+        KindPicker(type) { type = it }
+        DarkField("Make and model", name, { name = it })
+        YearPicker(year) { year = it }
+        DarkField("Registration number", reg, { reg = it })
+        PaintPicker(variant) { variant = it }
+        DarkField("Current odometer (km)", odo, { odo = it }, KeyboardType.Decimal)
+        CardLabel("Next, set the tank capacity and expected mileage.")
+        Button(onClick = { onAdd(name.trim(), year, reg, variant, odo, type) },
+            enabled = name.isNotBlank() && (odo.isBlank() || positiveNumber(odo) != null),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Save vehicle") }
+    }
+}
+
+private fun inferKind(name: String) = if (Regex("kia|sonet|car\\b|suv|hyundai|maruti|toyota|nexon|city\\b", RegexOption.IGNORE_CASE).containsMatchIn(name)) "Car" else "Motorcycle"
+
+@Composable
+private fun KindPicker(current: String, select: (String) -> Unit) {
+    Text("Vehicle type", fontWeight = FontWeight.SemiBold)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf("Motorcycle", "Car").forEach { label ->
+            val chosen = label == current
+            Surface(onClick = { select(label) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Teal else CardBorder),
+                color = if (chosen) Teal.copy(alpha = .12f) else Panel) {
+                Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(if (label == "Car") Icons.Default.DirectionsCar else Icons.Default.TwoWheeler,
+                        null, Modifier.size(36.dp), tint = if (chosen) Teal else Muted)
+                    Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onAdd(name, year, reg, variant, odo, type) }, enabled = name.isNotBlank()) {
-                Text("ADD VEHICLE", color = if (name.isNotBlank()) Teal else Muted)
+        }
+    }
+}
+
+@Composable
+private fun YearPicker(year: String, set: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Model year · ${year.ifBlank { "Select" }}  ▾")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 280.dp)) {
+            for (n in java.time.Year.now().value + 1 downTo 1900)
+                DropdownMenuItem(text = { Text(n.toString()) }, onClick = { set(n.toString()); expanded = false })
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PaintPicker(value: String, set: (String) -> Unit) {
+    DarkField("Variant / colour", value, set)
+    val palette = mapOf("Black" to Color.Black, "Red" to Color(0xFFC83B44), "Blue" to Color(0xFF2876DA),
+        "Silver" to Color.LightGray, "White" to Color.White, "Green" to Color(0xFF376341))
+    FlowRow {
+        palette.forEach { (label, paint) ->
+            val selected = value.endsWith(label, true)
+            Box(Modifier.size(48.dp).semantics { contentDescription = label }.clickable {
+                val prefix = value.substringBefore(" · ").takeUnless { text -> palette.keys.any { it.equals(text,true) } }
+                set(listOfNotNull(prefix?.takeIf { it.isNotBlank() }, label).joinToString(" · "))
+            }.padding(5.dp)) {
+                Surface(shape = CircleShape, color = paint, modifier = Modifier.fillMaxSize(),
+                    border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) Teal else Muted)) {}
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("CANCEL", color = Muted) } }
-    )
+        }
+    }
 }
 
 @Composable
