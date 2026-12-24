@@ -403,7 +403,7 @@ private fun MileageApp(env: Env) {
     }
     BackHandler(enabled = selected != Screen.HOME, onBack = closeScreen)
 
-    val fullScreen = selected in listOf(Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP, Screen.ANALYTICS)
+    val fullScreen = selected in listOf(Screen.ADD_FUEL, Screen.TRIP_MAP, Screen.ANALYTICS)
     Box(Modifier.fillMaxSize().background(BackgroundGradient)) {
     Scaffold(
         containerColor = Color.Transparent,
@@ -489,8 +489,8 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
         ) {
             Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(min = 62.dp)) {
                 entries.forEach { (screen, icon) ->
-                    val active = screen == selected
-                    val tint = if (active) Teal else Muted
+                    val active = screen == selected || (selected == Screen.TRIP_DETAILS && screen == Screen.TRIPS)
+                    val tint = if (active && selected == Screen.TRIP_DETAILS) TripAccent else if (active) Teal else Muted
                     Column(
                         Modifier.weight(1f).heightIn(min = 62.dp)
                             .selectable(selected = active, role = Role.Tab, onClick = { onSelect(screen) })
@@ -498,8 +498,8 @@ private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
-                        Box(Modifier.background(if (active) PrimaryGradient else androidx.compose.ui.graphics.SolidColor(NavigationPanel), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                            Icon(icon, contentDescription = null, tint = if (active) AccentInk else tint, modifier = Modifier.size(25.dp))
+                        Box(Modifier.background(if (active && selected == Screen.TRIP_DETAILS) androidx.compose.ui.graphics.SolidColor(TripAccent) else if (active) PrimaryGradient else androidx.compose.ui.graphics.SolidColor(NavigationPanel), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                            Icon(icon, contentDescription = null, tint = if (active && selected == Screen.TRIP_DETAILS) Ink else if (active) AccentInk else tint, modifier = Modifier.size(25.dp))
                         }
                         Text(if (screen == Screen.HOME) "Home" else screen.label, color = tint, fontSize = 11.sp, maxLines = 1,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
@@ -560,7 +560,7 @@ private fun TopHeader(
     ) {
         val showBack = screen in listOf(Screen.SETTINGS, Screen.ADD_FUEL, Screen.TRIP_DETAILS, Screen.TRIP_MAP, Screen.ANALYTICS)
         if (showBack) {
-            HeaderIcon(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            HeaderIcon(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = if (screen == Screen.TRIP_DETAILS) TripAccent else LocalContentColor.current) }
         }
         Text(
             screen.label, Modifier.weight(1f), color = White, fontSize = 24.sp, lineHeight = 29.sp,
