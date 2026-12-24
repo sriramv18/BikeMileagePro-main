@@ -1,0 +1,8 @@
+<resources>
+    <color name="mp_navy">#081827</color>
+    <color name="mp_surface">#F3FAF7</color>
+    <color name="mp_ink">#006A55</color>
+    <style name="MotorPulseLaunch" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/mp_start</item>
+    </style>
+</resources>

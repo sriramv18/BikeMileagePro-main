@@ -151,6 +151,12 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
             val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
             ScreenCard { SettingsRow("Version", version) }
             Spacer(Modifier.height(8.dp))
+            if (canUpdate(context)) {
+                val busy = env.ui.live.state != TripState.IDLE || env.ui.waitingForMovement
+                TextButton(enabled = !busy, onClick = { updateRequest++ }) {
+                    Text(if (busy) "Stop ride detection to check updates" else "Check for updates")
+                }
+            }
             CardLabel("© 2026 MotorPulse. All rights reserved.")
         }
     }

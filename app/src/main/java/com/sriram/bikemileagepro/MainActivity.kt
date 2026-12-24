@@ -134,7 +134,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
             MileageTheme {
-                MileageApp(Env(ui, actions, db, this@MainActivity, bump = { ui.dataVersion++ }))
+                var intro by remember { mutableStateOf(savedInstanceState == null && intent.action == Intent.ACTION_MAIN) }
+                if (intro) {
+                    LaunchedEffect(Unit) {
+                        kotlinx.coroutines.delay(650)
+                        intro = false
+                    }
+                    MotorPulseIntro(dark)
+                } else {
+                    MotorPulseUpdates(ui.live.state != TripState.IDLE || ui.waitingForMovement)
+                    MileageApp(Env(ui, actions, db, this@MainActivity, bump = { ui.dataVersion++ }))
+                }
             }
         }
     }

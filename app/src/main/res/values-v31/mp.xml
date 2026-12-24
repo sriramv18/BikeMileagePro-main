@@ -1,0 +1,7 @@
+<resources>
+    <style name="MotorPulseLaunch" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">@color/mp_surface</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/mp_symbol</item>
+        <item name="android:windowBackground">@color/mp_surface</item>
+    </style>
+</resources>
