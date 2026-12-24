@@ -11,7 +11,7 @@ internal data class TankEvent(val date: String, val id: Long, val kind: Int, val
 internal data class TankLine(val event: TankEvent, val balance: Double, val estimated: Boolean)
 internal data class TankState(val profile: TankProfile?, val rate: Double, val source: String,
     val mileage: Map<Long, TripMileage>, val lines: List<TankLine>, val remaining: Double,
-    val uncertain: Boolean) {
+    val uncertain: Boolean, val consumption: Map<Long, Double> = emptyMap()) {
     val low get() = profile != null && remaining <= profile.warning
     val range get() = TankMath.range(remaining, rate)
 }
@@ -39,6 +39,7 @@ internal fun projectTank(profile: TankProfile?, adjustments: List<TankEvent>, tr
         if (TankMath.positive(f.litres)) events += TankEvent(f.date, f.id, 1, f.litres, f.fullTank,
             price = TankMath.rate(f.amount, f.litres))
     }
+    val consumption = mutableMapOf<Long, Double>()
     for (t in trips) {
         val actual = MileageCalc.tripMileage(t)
         val interval = if (manual) null else intervals.firstOrNull { t.date >= it.startDate && t.date < it.endDate }
@@ -47,9 +48,10 @@ internal fun projectTank(profile: TankProfile?, adjustments: List<TankEvent>, tr
         else if (t.quality == "COMPLETE" && TankMath.positive(t.distanceKm) && TankMath.positive(basis))
             mileage[t.id] = TripMileage(basis, if (interval != null) "Interval est." else "$source est.")
         val litres = TankMath.consumption(t.distanceKm, t.fuelUsedLitres ?: 0.0, basis)
+        if (TankMath.positive(litres)) consumption[t.id] = litres
         events += TankEvent(t.date, t.id, 2, -litres, trip = t)
     }
-    if (profile == null || adjustments.isEmpty()) return TankState(profile, rate, source, mileage, emptyList(), 0.0, false)
+    if (profile == null || adjustments.isEmpty()) return TankState(profile, rate, source, mileage, emptyList(), 0.0, false, consumption)
     // Stored dates have minute precision. IDs distinguish earlier rows from later ones within that minute.
     val ranks = adjustments.groupBy { it.date }
     fun order(e: TankEvent): Int {
@@ -76,7 +78,7 @@ internal fun projectTank(profile: TankProfile?, adjustments: List<TankEvent>, tr
         }
         lines += TankLine(e, balance, e.trip != null && e.trip.fuelUsedLitres == null)
     }
-    return TankState(profile, rate, source, mileage, lines.asReversed(), balance, uncertain)
+    return TankState(profile, rate, source, mileage, lines.asReversed(), balance, uncertain, consumption)
 }
 
 internal fun tripRate(trips: List<TripRecord>, values: Map<Long, TripMileage?>): Double {

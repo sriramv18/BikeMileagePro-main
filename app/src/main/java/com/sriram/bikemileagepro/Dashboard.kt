@@ -36,22 +36,13 @@ internal fun DashboardScreen(
     intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, activeTrip: ActiveTrip?,
     tank: TankState, onTank: (String) -> Unit, vehicleName: String, onTrips: () -> Unit, onFuel: () -> Unit, onRide: (Long) -> Unit, onAnalytics: () -> Unit
 ) {
-    val prefs = remember { context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
-    var period by remember { mutableStateOf(Period.entries.firstOrNull { it.name == prefs.getString("chart_period", "DAY") } ?: Period.DAY) }
-    var metric by remember { mutableStateOf(ChartMetric.entries.firstOrNull { it.name == prefs.getString("chart_metric", "DISTANCE") } ?: ChartMetric.DISTANCE) }
-    var source by remember(vehicleName, tripMileage.isNotEmpty()) {
-        mutableStateOf(if (tripMileage.values.any { it != null }) MileageChartSource.TRIPS else MileageChartSource.FILLS)
-    }
-    val display = ChartDisplay.entries.firstOrNull { it.name == prefs.getString("chart_display", null) }
-        ?: if (metric == ChartMetric.SPEND) ChartDisplay.LINE else ChartDisplay.BAR
-
     val today = LocalDate.now()
     val month = today.toString().take(7)
     val monthly = trips.filter { it.date.startsWith(month) }
     val daily = monthly.filter { it.date.startsWith(today.toString()) }
     val rate = tripRate(monthly, tripMileage)
     val estimated = monthly.any { tripMileage[it.id]?.let { m -> m.source != "Actual" } == true }
-    val litres = usage(daily, tripMileage)
+    val litres = usage(daily, tank)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (tank.profile != null) TankCard(tank, onFuel, onTank)
@@ -64,9 +55,7 @@ internal fun DashboardScreen(
         Heading("Today")
         Stats("Trips" to daily.size.toString(), "Moving" to "${daily.sumOf { it.movingMs } / 60000} min",
             "Fuel used" to litres)
-        Trends(trips, fuels, intervals, tripMileage, metric, period, source, display, true,
-            { metric = it; prefs.edit().putString("chart_metric", it.name).apply() },
-            { period = it; prefs.edit().putString("chart_period", it.name).apply() }, { source = it })
+        UsageNote(litres)
         Heading("Recent trips", "View all ›", onTrips)
         ScreenCard {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -75,7 +64,7 @@ internal fun DashboardScreen(
                     if (i > 0) HorizontalDivider(color = CardBorder)
                     Row(Modifier.fillMaxWidth().clickable { onRide(ride.id) }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("●\n○", color = TripAccent, fontSize = 11.sp, lineHeight = 15.sp)
+                        Text("●\n○", color = TripAccent, fontSize = 12.sp, lineHeight = 15.sp)
                         Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
                             val route = if (ride.startPlace.isBlank() && ride.endPlace.isBlank()) ride.date
                                 else ride.startPlace.ifBlank { "Start" } + " → " + ride.endPlace.ifBlank { "End" }
@@ -93,18 +82,23 @@ internal fun DashboardScreen(
 
 private fun km(rows: List<TripRecord>) = rows.sumOf { it.distanceKm.takeIf { n -> TankMath.positive(n) } ?: 0.0 }
 private fun spend(rows: List<FuelRecord>) = rows.sumOf { it.amount.takeIf { n -> TankMath.positive(n) } ?: 0.0 }
-private fun usage(rows: List<TripRecord>, rates: Map<Long, TripMileage?>): String {
-    var total = 0.0
-    var estimated = false
-    for (row in rows) {
-        val measured = row.fuelUsedLitres?.takeIf { n -> TankMath.positive(n) }
-        if (measured != null) total += measured else {
-            val rate = rates[row.id] ?: return "—"
-            total += row.distanceKm / rate.kmPerL
-            estimated = true
-        }
+private fun usage(rows: List<TripRecord>, tank: TankState): String {
+    val known = rows.filter { it.id in tank.consumption }
+    if (rows.isNotEmpty() && known.isEmpty()) return "—"
+    val total = known.sumOf { tank.consumption.getValue(it.id) }
+    val label = when {
+        known.size < rows.size -> " partial"
+        known.any { it.quality != "COMPLETE" && it.fuelUsedLitres == null } -> " est.*"
+        known.any { it.fuelUsedLitres == null } -> " est."
+        else -> ""
     }
-    return "${fmt(total, 2)} L" + if (estimated) " est." else ""
+    return "${fmt(total, 2)} L$label"
+}
+
+@Composable
+private fun UsageNote(value: String) {
+    if (value.endsWith("*")) CardLabel("* Estimated from recorded distance. GPS gaps may understate fuel use.")
+    if (value.endsWith("partial")) CardLabel("Partial total · some trips have no fuel data.")
 }
 
 @Composable
@@ -118,7 +112,17 @@ private fun Heading(title: String, link: String = "", action: () -> Unit = {}) {
 @Composable
 private fun Stats(vararg cells: Pair<String, String>) {
     ScreenCard {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 12.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 320.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                cells.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(label, Modifier.weight(1f), color = Muted)
+                        Text(value, Modifier.weight(1f), color = White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = 12.dp)) {
             cells.forEachIndexed { i, cell ->
                 if (i > 0) VerticalDivider(color = CardBorder)
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
@@ -135,6 +139,7 @@ private fun Stats(vararg cells: Pair<String, String>) {
                     Text(cell.second, color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
+        }
         }
     }
 }
@@ -189,7 +194,8 @@ private fun Trends(trips: List<TripRecord>, fuels: List<FuelRecord>, intervals: 
 }
 
 @Composable
-internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord>, intervals: List<FuelInterval>, rates: Map<Long, TripMileage?>) {
+internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord>, intervals: List<FuelInterval>, tank: TankState) {
+    val rates = tank.mileage
     val context = LocalContext.current
     val today = LocalDate.now()
     val first = today.withDayOfMonth(1)
@@ -197,8 +203,10 @@ internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord
     var filter by remember { mutableStateOf("This month") }
     var from by remember { mutableStateOf(first) }
     var to by remember { mutableStateOf(today) }
-    var metric by remember { mutableStateOf(ChartMetric.MILEAGE) }
-    var period by remember { mutableStateOf(Period.DAY) }
+    val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+    var metric by remember { mutableStateOf(ChartMetric.entries.firstOrNull { it.name == prefs.getString("chart_metric", null) } ?: ChartMetric.MILEAGE) }
+    var period by remember { mutableStateOf(Period.entries.firstOrNull { it.name == prefs.getString("chart_period", null) } ?: Period.DAY) }
+    val style = ChartDisplay.entries.firstOrNull { it.name == prefs.getString("chart_display", null) } ?: ChartDisplay.BAR
     var source by remember { mutableStateOf(MileageChartSource.TRIPS) }
     fun pick(day: LocalDate, change: (LocalDate) -> Unit) {
         android.app.DatePickerDialog(context, { _, y, m, d -> change(LocalDate.of(y, m + 1, d)) },
@@ -226,12 +234,13 @@ internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord
         } else CardLabel("$from  →  $to")
         Heading("Ride analysis")
         Trends(rides, receipts, intervals.filter { within(it.endDate) }, rates, metric, period, source,
-            if (metric == ChartMetric.MILEAGE) ChartDisplay.LINE else ChartDisplay.BAR, false,
+            style, false,
             { metric = it }, { period = it }, { source = it })
         CardLabel("Chart shows up to seven recent values. Totals cover the selected dates.")
         Heading("Fuel & cost")
-        Stats("Used" to usage(rides, rates), "Spend" to "₹${fmt(paid, 0)}",
+        Stats("Used" to usage(rides, tank), "Spend" to "₹${fmt(paid, 0)}",
             "Spend/km" to if (distance > 0) "₹${fmt(paid / distance, 2)}" else "—")
+        UsageNote(usage(rides, tank))
         CardLabel("${rides.size} rides · ${fmt(distance)} km · Spend uses purchases during this period.")
         Heading("Monthly comparison")
         val start = to.withDayOfMonth(1)

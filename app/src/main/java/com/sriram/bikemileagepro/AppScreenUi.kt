@@ -18,11 +18,11 @@ import androidx.compose.ui.unit.sp
 
 internal val ScreenPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)
 internal val CardBorder: Color get() = if (darkAppearance) Color(0xFF203C58) else Color(0xFFC9E3D9)
-internal val AccentInk = Color(0xFFFFFFFF)
+internal val AccentInk: Color get() = if (darkAppearance) Color(0xFF041D24) else Color.White
 internal val NavigationPanel: Color get() = if (darkAppearance) Color(0xFF091827) else Color(0xFFFFFFFF)
-internal val CardGradient: Brush get() = Brush.linearGradient(if (darkAppearance) listOf(Color(0xFF18334F), Color(0xFF091827)) else listOf(Color(0xFFF4FCF8), Color(0xFFDCEFE6)))
+internal val CardGradient: Brush get() = Brush.linearGradient(if (darkAppearance) listOf(Color(0xFF112D43), Color(0xFF0C2033)) else listOf(Color(0xFFF4FCF8), Color(0xFFF8FFFC)))
 internal val BackgroundGradient: Brush get() = Brush.verticalGradient(if (darkAppearance) listOf(Color(0xFF10243D), Color(0xFF040C18)) else listOf(Color(0xFFFFFFFF), Color(0xFFE4F5ED)))
-internal val PrimaryGradient: Brush get() = Brush.horizontalGradient(if (darkAppearance) listOf(Color(0xFF0049B8), Color(0xFF009DFF)) else listOf(Color(0xFF003D30), Color(0xFF009B70)))
+internal val PrimaryGradient: Brush get() = Brush.horizontalGradient(if (darkAppearance) listOf(Color(0xFF16CEBE), Color(0xFF37EFDA)) else listOf(Color(0xFF003D30), Color(0xFF006953)))
 internal val SpendAccent: Color get() = if (darkAppearance) Red else Color(0xFFE0A526)
 internal val ScreenCardShape = RoundedCornerShape(20.dp)
 
@@ -57,7 +57,7 @@ internal fun ScreenMetric(
                     Text(unit, Modifier.align(Alignment.Bottom).padding(bottom = 3.dp), color = Muted, fontSize = 12.sp)
                 }
             }
-            change?.let { (message, color) -> Text(message, color = color, fontSize = 11.sp, lineHeight = 15.sp) }
+            change?.let { (message, color) -> Text(message, color = color, fontSize = 12.sp, lineHeight = 15.sp) }
         }
     }
 }
@@ -100,14 +100,14 @@ internal fun MileageBars(buckets: List<ChartBucket>, average: Double?) {
                 Modifier.weight(1f).clearAndSetSemantics { contentDescription = "${bucket.label}, ${fmt(bucket.value)}" },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(fmt(bucket.value), color = Muted, fontSize = 9.sp, maxLines = 1)
+                Text(fmt(bucket.value), color = Muted, fontSize = 12.sp, maxLines = 1)
                 Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.BottomCenter) {
                     Box(
                         Modifier.fillMaxWidth().height((84 * (bucket.value / ceiling).coerceIn(0.03, 1.0)).dp)
                             .background(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0.35f))), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
                     )
                 }
-                Text(bucket.label, color = Muted, fontSize = 9.sp, maxLines = 1)
+                Text(bucket.label, color = Muted, fontSize = 12.sp, maxLines = 1)
             }
         }
     }

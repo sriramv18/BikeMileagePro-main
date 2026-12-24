@@ -87,7 +87,7 @@ internal fun FuelScreen(env: Env, fuels: List<FuelRecord>, intervals: List<FuelI
                     }
                     CardLabel("${fmt(fuel.odometerKm, 0)} km · ${if (fuel.fullTank) "Full tank" else "Partial fill"}")
                     TextButton(onClick = { env.db.deleteFuel(fuel.id); env.bump() }) {
-                        Text("Delete entry", color = Red, fontSize = 11.sp)
+                        Text("Delete entry", color = Red, fontSize = 12.sp)
                     }
                 }
             }
@@ -154,7 +154,11 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
                 ) { Text(date.takeLast(5)) }
                 }
                 FuelFieldCard(FuelField.ODOMETER, odo, active == FuelField.ODOMETER) { active = FuelField.ODOMETER }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380 ||
+                    androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f) {
+                    FuelFieldCard(FuelField.AMOUNT, amount, active == FuelField.AMOUNT) { active = FuelField.AMOUNT }
+                    FuelFieldCard(FuelField.PRICE, price, active == FuelField.PRICE) { active = FuelField.PRICE }
+                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FuelFieldCard(FuelField.AMOUNT, amount, active == FuelField.AMOUNT, Modifier.weight(1f)) { active = FuelField.AMOUNT }
                     FuelFieldCard(FuelField.PRICE, price, active == FuelField.PRICE, Modifier.weight(1f)) { active = FuelField.PRICE }
                 }
@@ -274,10 +278,10 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
 private fun FuelFieldCard(field: FuelField, value: String, active: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         modifier.selectable(selected = active, role = Role.Button, onClick = onClick),
-        color = Panel, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, if (active) Teal else CardBorder)
+        color = if (active) Teal.copy(alpha = .08f) else NavigationPanel, shape = RoundedCornerShape(16.dp), border = BorderStroke(if (active) 2.dp else 1.dp, if (active) Teal else CardBorder)
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
-            CardLabel(field.title)
+            Text(field.title, color = if (active) Teal else Muted, style = MaterialTheme.typography.labelLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(value.ifBlank { "—" }, Modifier.weight(1f), color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 CardLabel(field.unit)
