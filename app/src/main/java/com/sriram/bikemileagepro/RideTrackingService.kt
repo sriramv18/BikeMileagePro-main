@@ -220,13 +220,67 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         if (fix.elapsedRealtimeNanos > (recentGps?.elapsedRealtimeNanos ?: 0L)) recentGps = Location(fix)
     }
 
+    private var visibleSatellites = -1
+    private var directMs = 0L
+    private var auxiliary: LocationListener? = null
+
+    @Suppress("MissingPermission")
+    private fun startFallback(waiting: Boolean) {
+        stopFallback()
+        directMs = 0L
+        val listener = object : LocationListener {
+            override fun onLocationChanged(fix: Location) {
+                if (auxiliary !== this || !fix.hasAccuracy()) return
+                val since = if (waiting) armedAtNanos else segmentStartedNanos
+                val prior = if (waiting) departureFixes.lastOrNull() else previous
+                val fused = Build.VERSION.SDK_INT >= 31 && fix.provider == LocationManager.FUSED_PROVIDER
+                val eligible = FixFallback.eligible(SystemClock.elapsedRealtime(), since / 1_000_000L,
+                    fix.elapsedRealtimeNanos / 1_000_000L, (prior?.elapsedRealtimeNanos ?: 0L) / 1_000_000L,
+                    directMs, fix.accuracy.toDouble(), fused)
+                if (eligible) {
+                    trace("fused_candidate", fix)
+                    if (waiting) waitingListener.onLocationChanged(fix)
+                    else this@RideTrackingService.onLocationChanged(fix)
+                } else if (waiting && !livePreview && fix.accuracy > 0f) {
+                    displayGps(fix, cached = true)
+                }
+            }
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+            @Deprecated("Deprecated in Android")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+        }
+        auxiliary = listener
+        if (Build.VERSION.SDK_INT >= 31) runCatching {
+            val provider = LocationManager.FUSED_PROVIDER
+            val request = android.location.LocationRequest.Builder(1000L)
+                .setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY)
+                .setMaxUpdateDelayMillis(0L).build()
+            locationManager.requestLocationUpdates(provider, request, mainExecutor, listener)
+            trace("fused_registered")
+        }.onFailure { trace("fused_unavailable") }
+        if (waiting) runCatching {
+            locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 0f,
+                listener, Looper.getMainLooper())
+        }.onFailure { trace("network_preview_unavailable") }
+    }
+
+    private fun stopFallback() {
+        val listener = auxiliary ?: return
+        auxiliary = null
+        runCatching { locationManager.removeUpdates(listener) }
+    }
+
     private var cachedPreview = false
 
     private fun displayGps(fix: Location?, cached: Boolean = false) {
         if (waitingVehicleId == null) return
         val now = SystemClock.elapsedRealtimeNanos()
-        if (fix != null && fix.hasAccuracy() && fix.latitude in -90.0..90.0 && fix.longitude in -180.0..180.0 &&
-            (fix.elapsedRealtimeNanos > (displayedFix?.elapsedRealtimeNanos ?: 0L) ||
+        val current = displayedFix
+        val freshLive = current != null && !cachedPreview && now - current.elapsedRealtimeNanos < 15_000_000_000L
+        if (fix != null && !(cached && freshLive) && fix.hasAccuracy() && fix.latitude in -90.0..90.0 && fix.longitude in -180.0..180.0 &&
+            ((!cached && cachedPreview && fix.elapsedRealtimeNanos >= armedAtNanos) ||
+                fix.elapsedRealtimeNanos > (displayedFix?.elapsedRealtimeNanos ?: 0L) ||
                 (!cached && cachedPreview && fix.elapsedRealtimeNanos == displayedFix?.elapsedRealtimeNanos)) &&
             StartupFix.classify(now, armedAtNanos, fix.elapsedRealtimeNanos, fix.accuracy.toDouble()) != StartupFix.NONE) {
             displayedFix = Location(fix)
@@ -239,12 +293,12 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         preview.value = if (kind == StartupFix.NONE || point == null) null else point.latitude to point.longitude
         val accuracy = point?.accuracy?.toInt()
         val seconds = (now - armedAtNanos) / 1_000_000_000L
+        val sky = if (satellites >= 0) " · $satellites/$visibleSatellites satellites used" else ""
         val message = when (kind) {
-            StartupFix.READY -> "GPS ±$accuracy m · Waiting for movement"
+            StartupFix.READY -> (if (point?.provider == "fused") "Fused" else "GPS") + " ±$accuracy m · Waiting for movement"
             StartupFix.APPROXIMATE -> "Approximate ±$accuracy m · Improving GPS accuracy"
-            StartupFix.LAST_KNOWN -> "Last known position · Refreshing GPS"
-            else -> if (seconds >= 10) "Searching for GPS · ${seconds}s" +
-                (if (satellites >= 0) " · $satellites satellites used" else "") else "Acquiring GPS…"
+            StartupFix.LAST_KNOWN -> "Preview only ±$accuracy m · Searching ${seconds}s$sky"
+            else -> if (seconds >= 10) "Searching for GPS · ${seconds}s$sky" else "Acquiring GPS…"
         }
         val ready = kind == StartupFix.READY
         val changed = startupStatus.value != message
@@ -258,6 +312,13 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         // Cache reads are display-only, even when Android has delayed callback delivery.
         val last = runCatching { locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
         if (last != null) displayGps(last, cached = true)
+        if (!livePreview) {
+            val sources = mutableListOf(LocationManager.NETWORK_PROVIDER)
+            if (Build.VERSION.SDK_INT >= 31) sources.add(LocationManager.FUSED_PROVIDER)
+            for (source in sources) runCatching {
+                locationManager.getLastKnownLocation(source)?.let { displayGps(it, cached = true) }
+            }
+        }
     }
 
     private val startupRetry = StartupRetry()
@@ -330,6 +391,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             rememberGps(fix)
             // A weak fix must not erase good fixes. The six-second gap check still applies.
             if (fix.accuracy > 20f) return
+            if (fix.provider == LocationManager.GPS_PROVIDER) directMs = fix.elapsedRealtimeNanos / 1_000_000L
             departureFixes.add(fix)
             while (fix.elapsedRealtimeNanos - departureFixes.first().elapsedRealtimeNanos >
                 DepartureWindow.BUFFER_MS * 1_000_000L) departureFixes.removeAt(0)
@@ -376,6 +438,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             trace("armed")
             startupRetry.arm(SystemClock.elapsedRealtime())
             requestWaitingUpdates()
+            startFallback(true)
             startGnssMonitoring()
             displayGps(recentGps, cached = true)
             readRecentGps()
@@ -400,6 +463,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         waitingVehicleId = null
         gpsSignalMissing = false
         resetMovement()
+        stopFallback()
         stopGnssMonitoring()
         runCatching { locationManager.removeUpdates(waitingListener) }
         ping()
@@ -450,6 +514,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val listener = object : GnssStatus.Callback() {
             override fun onSatelliteStatusChanged(status: GnssStatus) {
                 if (activeGnss !== this) return
+                visibleSatellites = status.satelliteCount
                 satellites = (0 until status.satelliteCount).count { status.usedInFix(it) }
             }
         }
@@ -459,6 +524,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     }
 
     private fun stopGnssMonitoring() {
+        visibleSatellites = -1
         satellites = -1
         val listener = activeGnss ?: return
         activeGnss = null
@@ -771,6 +837,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         return try {
             requestRideUpdates()
             listening = true
+            startFallback(false)
             lastAcceptedMs = SystemClock.elapsedRealtime()
             trace("listener_started")
             startGnssMonitoring()
@@ -799,6 +866,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
 
         if (!listening) return
         listening = false
+        stopFallback()
         stopGnssMonitoring()
         try { locationManager.removeUpdates(this) } catch (_: SecurityException) {}
         if (pressureListening) sensorManager?.unregisterListener(this)
@@ -851,6 +919,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         }
         trace(event, location, dt, net, metres)
         if (step == FixStep.REJECT) return
+        if (location.provider == LocationManager.GPS_PROVIDER && location.accuracy <= 20f) directMs = location.elapsedRealtimeNanos / 1_000_000L
         rememberGps(location)
         lastAcceptedMs = lastCallbackMs
         health.accept(lastAcceptedMs, location.elapsedRealtimeNanos / 1_000_000L)

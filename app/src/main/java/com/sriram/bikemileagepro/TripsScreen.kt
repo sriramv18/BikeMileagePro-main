@@ -70,7 +70,7 @@ internal fun TripsScreen(
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val gpsReady = ui.hasLocationPermission && ui.locationEnabled
-                StatusChip(if (warming) "Preparing GPS…" else if (gpsReady) "GPS on" else "GPS unavailable", if (gpsReady) Teal else Red)
+                StatusChip(if (warming) "Preparing GPS…" else if (gpsReady && ui.waitingForMovement) "Detection on" else if (gpsReady) "GPS on" else "GPS unavailable", if (gpsReady) Teal else Red)
             }
         }
         if (!ui.rideNotificationsEnabled) item {
