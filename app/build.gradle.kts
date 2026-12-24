@@ -14,8 +14,8 @@ android {
         targetSdk = 35
 
         manifestPlaceholders["appLabel"] = "Bike Mileage Pro"
-        versionCode = 43
-        versionName = "1.1.24"
+        versionCode = 44
+        versionName = "1.1.25"
     }
 
     // A CI preview has a temporary certificate and cannot update the signed testing app.
