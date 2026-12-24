@@ -36,7 +36,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.filled.TwoWheeler
+import androidx.compose.material.icons.filled.Garage
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.*
@@ -123,9 +123,19 @@ class MainActivity : ComponentActivity() {
         }
         requestNeededPermissions()
         syncLive()
-        darkAppearance = getSharedPreferences("app_settings", MODE_PRIVATE).getBoolean("dark_appearance", false)
+        val preferences = getSharedPreferences("app_settings", MODE_PRIVATE)
+        appearanceChoice = preferences.getString("appearance_choice", null)
+            ?: if (preferences.contains("dark_appearance")) {
+                if (preferences.getBoolean("dark_appearance", false)) "Dark" else "Light"
+            } else "System"
         setContent {
-            val dark = darkAppearance
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val dark = when (appearanceChoice) {
+                "Dark" -> true
+                "Light" -> false
+                else -> systemDark
+            }
+            if (darkAppearance != dark) darkAppearance = dark
             SideEffect {
                 window.statusBarColor = if (dark) android.graphics.Color.rgb(7, 19, 33) else android.graphics.Color.rgb(243, 250, 247)
                 window.navigationBarColor = if (dark) android.graphics.Color.rgb(9, 24, 39) else android.graphics.Color.WHITE
@@ -468,7 +478,7 @@ private fun MileageApp(env: Env) {
                         tank = tank, onTank = openTank, vehicleName = vehicle.name, onTrips = { selected = Screen.TRIPS },
                         onFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }, onRide = { id -> rideFromHome = true; selectedTripId = id; selected = Screen.TRIP_DETAILS }, onAnalytics = { selected = Screen.ANALYTICS }
                     )
-                    Screen.ANALYTICS -> RideAnalyticsScreen(fuels, trips, intervals, tripMileage)
+                    Screen.ANALYTICS -> RideAnalyticsScreen(fuels, trips, intervals, tank)
                     Screen.VEHICLE -> VehicleScreen(
                         appEnv, vehicles, vehicle, details, overall, fuels, tank.profile, openTank, onSelect = { vehicleId = it }
                     )
@@ -479,7 +489,7 @@ private fun MileageApp(env: Env) {
                     )
                     Screen.TRIP_DETAILS -> {
                         val trip = remember(vehicle.id, selectedTripId, version) { selectedTripId?.let { db.tripDetails(vehicle.id, it) } }
-                        if (trip != null) TripDetailsScreen(appEnv, trip, tripMileage[trip.id], onDeleted = closeScreen)
+                        if (trip != null) TripDetailsScreen(appEnv, trip, tripMileage[trip.id], tank.consumption[trip.id], onDeleted = closeScreen)
                         else EmptyState("Trip unavailable", "Go back to your saved trips.")
                     }
                     Screen.TRIP_MAP -> LiveTripMapScreen(appEnv)
@@ -503,7 +513,7 @@ private fun MileageApp(env: Env) {
 private fun ScreenNavigation(selected: Screen, onSelect: (Screen) -> Unit) {
     val entries = listOf(
         Screen.HOME to Icons.Default.Home,
-        Screen.VEHICLE to Icons.Default.TwoWheeler,
+        Screen.VEHICLE to Icons.Default.Garage,
         Screen.TRIPS to Icons.Default.Route,
         Screen.FUEL to Icons.Default.LocalGasStation
     )

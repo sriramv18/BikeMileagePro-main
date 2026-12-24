@@ -225,10 +225,11 @@ private fun elevationLabel(ascent: Double?, descent: Double?): String? =
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?, onDeleted: () -> Unit) {
+internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?, consumed: Double?, onDeleted: () -> Unit) {
     var rideCategory by remember(trip.id) { mutableStateOf(readRideCategory(env.context, trip)) }
     var startPlace by remember(trip.id) { mutableStateOf(trip.startPlace) }
     var endPlace by remember(trip.id) { mutableStateOf(trip.endPlace) }
+    var editFuel by remember(trip.id) { mutableStateOf(false) }
     var fuelText by remember(trip.id) { mutableStateOf(trip.fuelUsedLitres?.let { fmt(it, 2) } ?: "") }
     var fuelError by remember(trip.id) { mutableStateOf<String?>(null) }
     var confirmDelete by remember(trip.id) { mutableStateOf(false) }
@@ -333,9 +334,11 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
                 if (trip.idleSeconds != null || trip.stops.isNotEmpty()) {
                     val idleSeconds = idle.totalSeconds
                     val share = trip.activeSeconds?.takeIf { it > 0 }?.let { seconds ->
-                        " (${(idleSeconds.toDouble() / seconds * 100).roundToInt().coerceIn(0, 100)}% of trip)"
+                        " (${(idleSeconds.toDouble() / seconds * 100).roundToInt().coerceIn(0, 100)}% of active time)"
                     }.orEmpty()
-                    Text("Total idle ${idleLabel(idleSeconds)}$share", color = White)
+                    Text("GPS idle ${idleLabel(idleSeconds)}$share", color = White)
+                    CardLabel("Time stationary during tracking, including traffic stops. GPS cannot tell if the engine was running.")
+                    if (idle.otherSeconds > 0) CardLabel("Includes ${idleLabel(idle.otherSeconds)} outside listed stops.")
                 }
                 elevationLabel(trip.ascentMeters, trip.descentMeters)?.let { Text(it, color = White) }
                 if (mileage != null) {
@@ -349,22 +352,29 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
                         else "Set up the virtual tank or enter the litres consumed on this ride."
                     Text(reason, color = Muted, fontSize = 12.sp)
                 }
+                if (mileage == null && consumed != null) {
+                    val label = if (trip.fuelUsedLitres != null) "Recorded fuel" else "Estimated fuel · recorded distance only"
+                    Text("$label · ${fmt(consumed, 3)} L", color = White)
+                }
+                TextButton(onClick = { editFuel = !editFuel }) { Text(if (editFuel) "Cancel" else "Correct measured fuel") }
+                if (editFuel) {
                 DarkField("Actual fuel used on this trip (litres, optional)", fuelText, { fuelText = it }, KeyboardType.Decimal)
                 fuelError?.let { Text(it, color = Red, fontSize = 11.sp) }
                 OutlinedButton(onClick = {
                     val trimmed = fuelText.trim()
                     if (trimmed.isEmpty()) {
-                        env.db.updateTripFuelUsed(trip.id, null); fuelError = null; env.bump()
+                        env.db.updateTripFuelUsed(trip.id, null); fuelError = null; editFuel = false; env.bump()
                     } else {
                         val v = trimmed.toDoubleOrNull()
                         if (v == null || !v.isFinite() || v <= 0.0) fuelError = "Enter litres greater than zero."
-                        else { env.db.updateTripFuelUsed(trip.id, v); fuelError = null; env.bump() }
+                        else { env.db.updateTripFuelUsed(trip.id, v); fuelError = null; editFuel = false; env.bump() }
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text("SAVE FUEL USED", color = Teal) }
                 Text(
                     "Use only fuel consumed on this ride. A full-tank refill can cover several trips.",
                     color = Muted, fontSize = 10.sp
                 )
+                }
                 TextButton(onClick = { confirmDelete = true }) { Text("Delete trip", color = Red) }
             }
         }

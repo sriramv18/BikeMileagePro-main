@@ -56,4 +56,14 @@ class VirtualTankTest {
         assertEquals((3L..9L).toList(), recentMileageTrips(rides.reversed(), rates).map { it.id })
         assertTrue(recentMileageTrips(rides, emptyMap()).isEmpty())
     }
+
+    @Test fun partialRideContributesFuelWithoutBecomingMeasuredMileage() {
+        val rides = listOf(ride(1, 40.0), ride(2, 20.0).copy(quality = "PARTIAL"),
+            ride(3, 10.0, 0.75))
+        val state = projectTank(profile, listOf(start), rides, emptyList(), emptyList())
+        assertEquals(2.25, state.consumption.values.sum(), 0.00001)
+        assertEquals(2.75, state.remaining, 0.00001)
+        assertNull(state.mileage[2L])
+        assertTrue(state.uncertain)
+    }
 }

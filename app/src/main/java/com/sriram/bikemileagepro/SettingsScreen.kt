@@ -16,6 +16,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal var appearanceChoice by mutableStateOf("System")
+
 @Composable
 internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Unit) {
     val prefs = remember { env.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
@@ -42,9 +44,9 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
             ScreenCard {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Theme", Modifier.weight(1f), color = White)
-                    PrefDropdown(if (darkAppearance) "Dark" else "Light", listOf("Light", "Dark")) { mode ->
-                        darkAppearance = mode == "Dark"
-                        prefs.edit().putBoolean("dark_appearance", darkAppearance).apply()
+                    PrefDropdown(appearanceChoice, listOf("System", "Light", "Dark")) { mode ->
+                        appearanceChoice = mode
+                        prefs.edit().putString("appearance_choice", mode).apply()
                     }
                 }
             }
@@ -123,7 +125,7 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
         item {
             Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("DASHBOARD CHART DEFAULTS", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("REPORT CHART DEFAULTS", color = Teal, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Text("Default chart metric", color = Muted, fontSize = 12.sp)
                     PrefDropdown(metric.label, ChartMetric.entries.map { it.label }) { label ->
                         metric = ChartMetric.entries.first { it.label == label }
@@ -139,7 +141,7 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
                         display = ChartDisplay.entries.first { it.label == label }
                         prefs.edit().putString("chart_display", display.name).apply()
                     }
-                    Text("These defaults are saved and applied the next time you open the dashboard.", color = Muted, fontSize = 10.sp)
+                    Text("These defaults are saved and applied the next time you open Reports.", color = Muted, fontSize = 10.sp)
                 }
             }
         }

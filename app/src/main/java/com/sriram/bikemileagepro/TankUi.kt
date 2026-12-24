@@ -158,7 +158,9 @@ internal fun TankEditor(env: Env, id: Long, tank: TankState, details: VehicleDet
             val config = TankProfile(cap, mileage.tankNumber() ?: 0.0, price.tankNumber() ?: 0.0,
                 warning.tankNumber() ?: -1.0, auto)
             when {
-                cap <= 0 || config.expected <= 0 || config.price <= 0 -> error = "Enter positive capacity, mileage and price."
+                cap <= 0 -> error = "Enter the tank capacity in litres."
+                config.expected <= 0 -> error = "Enter expected mileage in km/L."
+                config.price <= 0 -> error = "Enter the fuel price in ₹ per litre."
                 config.warning !in 0.0..cap -> error = "Alert must be within tank capacity."
                 levelRequired && (fuel == null || fuel !in 0.0..cap) -> error = "Enter the current fuel within capacity."
                 else -> {
