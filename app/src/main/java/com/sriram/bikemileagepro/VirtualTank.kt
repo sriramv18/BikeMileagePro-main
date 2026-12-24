@@ -98,3 +98,10 @@ internal fun tripTrend(trips: List<TripRecord>, values: Map<Long, TripMileage?>,
         if (rate <= 0) null else ChartBucket(if (size == 10) date.drop(5) else date, rate)
     }
 }
+
+/** Keep individual rides separate even when the stored start minute is identical. */
+internal fun recentMileageTrips(trips: List<TripRecord>, values: Map<Long, TripMileage?>): List<TripRecord> =
+    trips.filter { trip ->
+        trip.quality == "COMPLETE" && TankMath.positive(trip.distanceKm) &&
+            TankMath.positive(values[trip.id]?.kmPerL ?: 0.0)
+    }.sortedWith(compareBy<TripRecord> { it.date }.thenBy { it.id }).takeLast(7)

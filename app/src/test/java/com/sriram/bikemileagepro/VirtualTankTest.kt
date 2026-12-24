@@ -40,4 +40,20 @@ class VirtualTankTest {
         assertEquals(15.0, state.remaining, 0.0001)
         assertTrue(projectTank(null, emptyList(), trips, emptyList(), emptyList()).mileage.isEmpty())
     }
+
+    @Test fun sameDayRidesStaySeparateWhileDayIsWeighted() {
+        val rides = listOf(ride(2, 40.0, 1.0), ride(1, 60.0, 3.0))
+        val rates = projectTank(null, emptyList(), rides, emptyList(), emptyList()).mileage
+        val rows = recentMileageTrips(rides, rates)
+        assertEquals(listOf(1L, 2L), rows.map { it.id })
+        assertEquals(listOf(20.0, 40.0), rows.map { rates.getValue(it.id).kmPerL })
+        assertEquals(25.0, tripTrend(rides, rates, Period.DAY).single().value, 0.0001)
+    }
+
+    @Test fun equalEstimatesStaySeparateAndExcludedTripsDoNotHideValidOnes() {
+        val rides = (1L..9L).map { ride(it, 40.0) } + ride(10, 10.0).copy(quality = "PARTIAL")
+        val rates = projectTank(profile, listOf(start), rides, emptyList(), emptyList()).mileage
+        assertEquals((3L..9L).toList(), recentMileageTrips(rides.reversed(), rates).map { it.id })
+        assertTrue(recentMileageTrips(rides, emptyMap()).isEmpty())
+    }
 }
