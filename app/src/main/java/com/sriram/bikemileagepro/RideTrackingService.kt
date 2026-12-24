@@ -106,17 +106,41 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private var foregroundActive = false
     private var activeGnss: GnssStatus.Callback? = null
     private var satellites = -1
-    private fun trace(event: String, fix: Location? = null, dt: Long? = null, metres: Double? = null) {
-        GpsLog.write(this, event, fix, dt, metres, satellites)
+    private var logUid = ""
+    private var lastCallbackMs = 0L
+    private var lastAcceptedMs = 0L
+    private val power by lazy { getSystemService(android.os.PowerManager::class.java) }
+
+    private fun trace(event: String, fix: Location? = null, dt: Long? = null, metres: Double? = null,
+                      stepMetres: Double? = null, km: Double? = null, unknown: Long? = null) {
+        if (logUid.isBlank()) return
+        val now = SystemClock.elapsedRealtime()
+        if (fix != null) lastCallbackMs = now
+        val status = runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrNull()
+        GpsLog.append(this, logUid, System.currentTimeMillis(), now, event, fix?.time,
+            fix?.let { now - it.elapsedRealtimeNanos / 1_000_000L },
+            fix?.takeIf { it.hasAccuracy() }?.accuracy, fix?.takeIf { it.hasSpeed() }?.speed,
+            dt, stepMetres, metres, satellites.takeIf { it >= 0 }, power?.isInteractive,
+            power?.isPowerSaveMode, hasLocationPermission(), status, km, unknown)
+    }
+
+    private fun gapReason() = if (lastCallbackMs > lastAcceptedMs)
+        "no_usable_fix_rejections" else "no_location_callbacks"
+
+    private fun discardWaitingLog() {
+        if (waitingVehicleId == null) return
+        GpsLog.delete(this, logUid)
+        gpsPrefs.edit().remove("waiting_log").apply()
+        logUid = ""
     }
 
     private fun Location.validSpeed() = speed.toDouble().takeIf { hasSpeed() && it in 0.0..70.0 }
 
     private fun usable(fix: Location, since: Long): Boolean {
         val reason = when {
-            fix.elapsedRealtimeNanos < since -> "before_segment"
-            fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0 -> "coordinates"
-            !fix.hasAccuracy() || fix.accuracy !in 0f..35f -> "accuracy"
+            fix.elapsedRealtimeNanos < since -> "reject_before_segment"
+            fix.latitude !in -90.0..90.0 || fix.longitude !in -180.0..180.0 -> "reject_coordinates"
+            !fix.hasAccuracy() || fix.accuracy !in 0f..35f -> "reject_accuracy_over_35m_or_invalid"
             else -> return true
         }
         trace(reason, fix)
@@ -140,7 +164,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val current = store.load()
         if (current.state != TripState.RUNNING || !listening) return@Runnable
         // Delivery delays do not imply a break in the timestamps of the fixes.
-        trace("timeout")
+        if (previous != null || routeAnchor != null) trace(gapReason()) else trace("waiting_for_fix")
         store.save(current.copy(speedKmh = 0.0))
         gpsSignalMissing = true
         refreshNotification(store.load())
@@ -223,6 +247,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             if (foregroundActive) stopForegroundAndSelf() else abortStart()
             return
         }
+        logUid = gpsPrefs.getString("waiting_log", null) ?: UUID.randomUUID().toString()
+        gpsPrefs.edit().putString("waiting_log", logUid).apply()
         waitingVehicleId = vehicleId
         gpsSignalMissing = !gpsAvailable()
         armedAtNanos = SystemClock.elapsedRealtimeNanos()
@@ -236,6 +262,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             armedVehicleId = vehicleId
             ping()
         } catch (_: Exception) {
+            discardWaitingLog()
             stopWaiting()
             abortStart()
         }
@@ -329,6 +356,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         isAlive = true
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         store = ActiveTripStore(this)
+        logUid = store.load().uid
+        trace("service_recreated")
         ContextCompat.registerReceiver(this, prerequisites, IntentFilter().apply {
             addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
         }, ContextCompat.RECEIVER_EXPORTED)
@@ -339,6 +368,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     }
 
     override fun onDestroy() {
+        trace("service_destroyed")
         monitoringRide = false
         stopWaiting()
         stopListening()
@@ -356,6 +386,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             ACTION_DISARM_GPS -> {
                 armedVehicleId = null
                 if (waitingVehicleId != null) {
+                    discardWaitingLog()
                     stopWaiting()
                     stopForegroundAndSelf()
                 }
@@ -482,7 +513,10 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     // ---------------------------------------------------------------- lifecycle
 
     private fun begin(vehicleId: Long) {
-        if (waitingVehicleId != null) stopWaiting()
+        if (waitingVehicleId != null) {
+            discardWaitingLog()
+            stopWaiting()
+        }
         val existing = store.load()
         if (existing.state != TripState.IDLE) {
             // A repeated tap or an interrupted service start can deliver START more than once.
@@ -507,8 +541,13 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val recordedMillis = if (first != null && last != null) {
             ((last.elapsedRealtimeNanos - first.elapsedRealtimeNanos) / 1_000_000L).coerceAtLeast(0L)
         } else 0L
+        if (!alreadyForeground || logUid.isBlank()) logUid = UUID.randomUUID().toString()
+        gpsPrefs.edit().remove("waiting_log").apply()
+        lastCallbackMs = 0L
+        lastAcceptedMs = SystemClock.elapsedRealtime()
+        trace("start")
         val trip = ActiveTrip(
-            uid = UUID.randomUUID().toString(), vehicleId = vehicleId, state = TripState.RUNNING,
+            uid = logUid, vehicleId = vehicleId, state = TripState.RUNNING,
             tick = SystemClock.elapsedRealtime(), movingMs = recordedMillis, idleMillis = 0L,
             startedAt = now - recordedMillis, segmentStart = now, lastFixAt = now, activeMillis = recordedMillis,
             distanceKm = openingRoute.zipWithNext { from, to -> from.distanceTo(to).toDouble() }.sum() / 1000.0,
@@ -540,6 +579,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
 
     private fun pauseInternal(trip: ActiveTrip) {
         monitoringRide = false
+        trace("pause")
         val recorded = recordStop(trip)
         stopListening()
         val paused = recorded.pauseAt(SystemClock.elapsedRealtime())
@@ -562,6 +602,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             ping()
             return
         }
+        trace("resume")
         restartRunning(trip.resumeAt(SystemClock.elapsedRealtime(), System.currentTimeMillis()))
     }
 
@@ -608,6 +649,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper()
             )
             listening = true
+            lastAcceptedMs = SystemClock.elapsedRealtime()
+            trace("listener_started")
             startGnssMonitoring()
             handler.postDelayed(gpsAutoFixTimeout, GPS_IDLE_GAP_MS)
             val manager = sensorManager
@@ -617,8 +660,10 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             }.getOrDefault(false)
             true
         } catch (_: SecurityException) {
+            trace("permission_denied")
             false
         } catch (_: IllegalArgumentException) {
+            trace("provider_unavailable")
             false   // no GPS provider on this device
         }
     }
@@ -673,8 +718,15 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val net = anchor?.distanceTo(location)?.toDouble() ?: 0.0
         val accuracy = maxOf(location.accuracy, anchor?.accuracy ?: 0f).toDouble()
         val step = GpsStep.decide(dt, metres, speedMps, net, accuracy)
-        trace(step.name, location, dt, net)
+        val event = when {
+            step == FixStep.REJECT && dt != null && dt <= 0 -> "reject_timestamp"
+            step == FixStep.REJECT -> "reject_jump"
+            step == FixStep.ANCHOR && old != null -> "gap_recovered"
+            else -> step.name
+        }
+        trace(event, location, dt, net, metres)
         if (step == FixStep.REJECT) return
+        lastAcceptedMs = lastCallbackMs
         if (step == FixStep.ANCHOR) {
             if (old != null || trip.startLat != null) {
                 trip = recordStop(trip).copy(interrupted = true)
@@ -731,6 +783,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             return
         }
         armedVehicleId = null
+        if (listening && SystemClock.elapsedRealtime() - lastAcceptedMs >= COVERAGE_LIMIT_MS) trace(gapReason())
         trace("stop")
         stopListening()
         val clock = SystemClock.elapsedRealtime()
@@ -762,6 +815,9 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 )
             )
         }
+        trace(if (saved) "trip_saved" else "trip_unsaved", km = trip.distanceKm, unknown = unknown)
+        if (!saved && trip.startLat == null && trip.distanceKm <= 0.0) GpsLog.delete(this, trip.uid)
+        logUid = ""
         // Only clear the active trip after the row is written (the unique uid makes a replay harmless).
         store.clear()
         db.clearActivePoints()
@@ -801,7 +857,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onProviderEnabled(provider: String) {}
+    override fun onProviderEnabled(provider: String) { trace("provider_on") }
     override fun onProviderDisabled(provider: String) {
         if (provider == LocationManager.GPS_PROVIDER) {
             if (!gpsAvailable()) stopWhenGpsDisabled()

@@ -1,47 +1,38 @@
 package com.sriram.bikemileagepro
 
 import android.content.Context
-import android.location.Location
 import android.net.Uri
-import java.io.File
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-/** Device-local rolling diagnostics. Coordinates and vehicle identifiers are omitted. */
+/** One queue orders writes, snapshots and deletion. No positions or vehicle IDs in the CSV. */
 internal object GpsLog {
     private val writer = Executors.newSingleThreadExecutor()
-    private val lock = Any()
-    private const val HEADER = "received_ms,event,fix_ms,accuracy_m,speed_mps,delta_ms,net_m,satellites_used\n"
 
-    fun write(context: Context, event: String, fix: Location?, dt: Long?, net: Double?, used: Int) {
-        val app = context.applicationContext
-        val row = listOf(System.currentTimeMillis(), event, fix?.time,
-            fix?.takeIf { it.hasAccuracy() }?.accuracy, fix?.takeIf { it.hasSpeed() }?.speed,
-            dt, net, used.takeIf { it >= 0 }).joinToString(",") { it?.toString().orEmpty() }
+    private fun enqueue(action: () -> Unit) {
         writer.execute {
-            runCatching {
-                synchronized(lock) {
-                    val file = File(app.noBackupFilesDir, "gps.csv")
-                    if (file.length() >= 512 * 1024) {
-                        val older = File(app.noBackupFilesDir, "gps-old.csv")
-                        older.delete()
-                        if (!file.renameTo(older)) file.writeText("")
-                    }
-                    file.appendText(row + "\n")
-                }
-            }.onFailure { android.util.Log.w("RideGPS", "Cannot write diagnostics", it) }
+            runCatching(action).onFailure { android.util.Log.w("RideGPS", "GPS log error", it) }
         }
     }
 
-    fun export(context: Context, uri: Uri) {
-        val snapshot = synchronized(lock) {
-            listOf("gps-old.csv", "gps.csv").joinToString("") {
-                val file = File(context.noBackupFilesDir, it)
-                if (file.exists()) file.readText() else ""
-            }
-        }
-        checkNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use {
-            it.write(HEADER)
-            it.write(snapshot)
+    fun append(context: Context, uid: String, vararg fields: Any?) {
+        val app = context.applicationContext
+        enqueue { TripCsv(app.noBackupFilesDir, uid).append(*fields) }
+    }
+
+    fun delete(context: Context, uid: String) {
+        val app = context.applicationContext
+        if (uid.isNotBlank()) enqueue { TripCsv(app.noBackupFilesDir, uid).delete() }
+    }
+
+    // Call from Dispatchers.IO. Wait for the trip's last row before opening its file.
+    fun available(context: Context, uid: String): Boolean = runCatching {
+        writer.submit(Callable { TripCsv(context.noBackupFilesDir, uid).available() }).get()
+    }.getOrDefault(false)
+
+    fun export(context: Context, uid: String, uri: Uri) {
+        writer.submit(Callable { TripCsv(context.noBackupFilesDir, uid).open() }).get().use { input ->
+            checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { input.copyTo(it) }
         }
     }
 }

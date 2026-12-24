@@ -43,14 +43,6 @@ internal fun TripsScreen(
     val ui = env.ui
     val live = ui.live
     val context = env.context
-    val scope = rememberCoroutineScope()
-    val exportLog = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) scope.launch {
-            val saved = withContext(Dispatchers.IO) { runCatching { GpsLog.export(context, uri) }.isSuccess }
-            android.widget.Toast.makeText(context, if (saved) "GPS log saved" else "GPS export failed",
-                android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
     val onlineMaps = remember(context) {
         context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean(ONLINE_TRIP_MAP, true)
     }
@@ -158,7 +150,6 @@ internal fun TripsScreen(
         }
         item {
             Column {
-                TextButton(onClick = { exportLog.launch("ride-gps.csv") }) { Text("Export GPS diagnostics (CSV)") }
                 Text("Trip history", color = White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 ScreenSegments(listOf("All trips", "Today", "This month", "Custom"), historyFilter, { it }) { historyFilter = it }
                 if (historyFilter == "Custom") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -265,6 +256,7 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
 
     FullMapPanel(
         route, onlineMaps, live = false,
+        controls = { TripLogDownload(env.context, trip) },
         stops = trip.stops, selectedStop = selectedStop,
         summary = {
             ScreenMetric("Distance", fmt(trip.distanceKm, 2), Modifier.weight(1f), "km", compact = true)
@@ -544,5 +536,32 @@ private fun TripDistributionCard(context: Context, trips: List<TripRecord>) {
             }
             CardLabel(if (total <= 0) "Record a ride to see distribution." else "Based on recorded distance and ride types selected in trip details.")
         }
+    }
+}
+
+@Composable
+private fun TripLogDownload(context: Context, trip: TripRecord) {
+    val scope = rememberCoroutineScope()
+    var available by remember(trip.uid) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(trip.uid) {
+        available = withContext(Dispatchers.IO) { GpsLog.available(context, trip.uid) }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { GpsLog.export(context, trip.uid, uri) }.isSuccess
+            }
+            android.widget.Toast.makeText(context,
+                if (ok) "GPS log saved" else "Could not save GPS log. Try another folder.",
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    when (available) {
+        true -> OutlinedButton(
+            onClick = { save.launch("BikeMileagePro-trip-${trip.id}-GPS.csv") },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Download GPS log (CSV)") }
+        false -> CardLabel("No GPS log available for this trip")
+        null -> Unit
     }
 }
