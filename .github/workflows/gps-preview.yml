@@ -1,5 +1,6 @@
 name: GPS recovery test build
 on:
+  workflow_dispatch:
   push:
     branches: ['fix/core-gps-engine-v1.1.21', 'feature/ride-map-leg-speed', 'fix/apk-update-1.1.24']
 
@@ -41,6 +42,6 @@ jobs:
           cp "$apk" verified/BikeMileagePro-1.1.24-preview.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: BikeMileagePro-gps-preview
+          name: BikeMileagePro-1.1.24-gps-preview
           path: verified/*.apk
           if-no-files-found: error
