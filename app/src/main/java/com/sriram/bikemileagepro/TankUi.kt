@@ -28,9 +28,9 @@ private fun FuelGlass(fraction: Float, low: Boolean) {
     val liquid = when {
         low -> Color(0xFFE74B43)
         fraction < 0.25f -> Color(0xFFEB9C21)
-        else -> Color(0xFF009570)
+        else -> Color(0xFF009A61)
     }
-    Box(Modifier.fillMaxWidth().aspectRatio(1.24f), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1.65f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val w = size.width
             val h = size.height
@@ -49,7 +49,7 @@ private fun FuelGlass(fraction: Float, low: Boolean) {
             drawOval(silver, Offset(.56f*w,.02f*h), Size(.22f*w,.07f*h))
             clipPath(glass) {
                 drawRect(Brush.linearGradient(listOf(Color.White.copy(alpha=.48f),Color(0x226BBFD2),Color(0x66569095))))
-                val y = h * (.96f - fill * .84f)
+                val y = h * (.94f - fill * .83f)
                 if (fill > 0f) {
                     val surface = Path().apply {
                         moveTo(0f,y)
@@ -58,7 +58,13 @@ private fun FuelGlass(fraction: Float, low: Boolean) {
                         lineTo(0f,h)
                         close()
                     }
-                    drawPath(surface, Brush.verticalGradient(listOf(liquid,liquid.copy(alpha=.85f),liquid), y,h))
+                    drawPath(surface, Brush.verticalGradient(listOf(liquid, androidx.compose.ui.graphics.lerp(liquid, Color.Black, .32f), androidx.compose.ui.graphics.lerp(liquid, Color.White, .24f), liquid), y,h))
+                    repeat(11) { i ->
+                        val x = (.24f + (i * 37 % 61) / 100f) * w
+                        val cy = y + (.12f + (i * 23 % 68) / 100f) * (h - y)
+                        if (cy > y + h * .05f) drawCircle(Color.White.copy(alpha = .42f),
+                            (1 + i % 3) * w / 280f, Offset(x, cy), style = Stroke(.5.dp.toPx()))
+                    }
                     drawPath(surface, Color.White.copy(alpha=.8f), style = Stroke(1.6.dp.toPx()))
                 }
                 drawPath(glass, Brush.horizontalGradient(listOf(Color.White,Color.Transparent,Color.White)),
@@ -66,50 +72,36 @@ private fun FuelGlass(fraction: Float, low: Boolean) {
                 drawLine(Color.White.copy(alpha=.68f),Offset(.32f*w,.43f*h),Offset(.46f*w,.29f*h),
                     3.dp.toPx(),StrokeCap.Round)
             }
+            val rim = Brush.linearGradient(listOf(Color(0xFF547075), Color.White, Color(0xFF496469), Color.White, Color(0xFF233C42)))
+            drawPath(glass, rim, style = Stroke(3.dp.toPx()))
             drawPath(glass, if (dark) Color(0xFF88DAEA) else Color(0xFF547F83), style = Stroke(1.dp.toPx()))
         }
-        Text("${(fill * 100).roundToInt()}%", Modifier.offset(x = 10.dp, y = 10.dp)
+        Text("${(fill * 100).roundToInt()}%", Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 16.dp)
             .background(Color(0xB0103037), RoundedCornerShape(12.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
-            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
     }
 }
 
 @Composable
-internal fun TankCard(tank: TankState, today: String, onFuel: () -> Unit, open: (String) -> Unit) {
+internal fun TankCard(tank: TankState, onFuel: () -> Unit, open: (String) -> Unit) {
     val p = tank.profile ?: return
-    val rides = remember(tank, today) { tank.lines.map { it.event }.filter { it.trip != null && it.date.startsWith(today) } }
-    val used = -rides.sumOf { it.litres }
-    ScreenCard {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val gradient = if (darkAppearance) listOf(Color(0xFF09444A), Color(0xFF082332))
+        else listOf(Color(0xFFC6F8E6), Color(0xFFEBFFF7))
+    Surface(shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, CardBorder)) {
+        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(gradient)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     CardLabel("Estimated range")
                     Text("${fmt(tank.range, 0)} km", color = TripAccent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    Text("${fmt(tank.remaining, 2)} L left", color = White, fontWeight = FontWeight.Bold)
-                    CardLabel("${fmt(p.capacity, 1)} L capacity")
+                    Text("${fmt(tank.remaining, 2)} L of ${fmt(p.capacity, 1)} L", color = White, fontSize = 14.sp)
                 }
-                Box(Modifier.weight(1f)) { FuelGlass((tank.remaining / p.capacity).toFloat(), tank.low) }
+                Box(Modifier.weight(1.18f).clickable { open("history") }) { FuelGlass((tank.remaining / p.capacity).toFloat(), tank.low) }
             }
-            CardLabel("${tank.source} · ${fmt(tank.rate, 1)} km/L · ₹${fmt(p.price, 2)}/L")
             if (tank.uncertain) Text("Check fuel level. Route gaps or a balance limit affected this estimate.", color = Orange, fontSize = 12.sp)
             if (tank.low) Text("Low fuel · Check the vehicle gauge", color = Red, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onFuel, modifier = Modifier.weight(1f)) { Text("+ Add fuel") }
                 OutlinedButton(onClick = { open("adjust") }, modifier = Modifier.weight(1f)) { Text("Adjust level", color = TripAccent) }
-            }
-        }
-    }
-    ScreenCard {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Today · Estimated usage", color = White, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${fmt(rides.sumOf { it.trip?.distanceKm ?: 0.0 }, 1)} km", color = White)
-                Text("${fmt(used.coerceAtLeast(0.0), 2)} L", color = White)
-                Text("₹${fmt(used.coerceAtLeast(0.0) * p.price, 2)}", color = White)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { open("setup") }) { Text("Alert · ${fmt(p.warning, 1)} L", color = TripAccent) }
-                TextButton(onClick = { open("history") }) { Text("Fuel history ›", color = TripAccent) }
             }
         }
     }
