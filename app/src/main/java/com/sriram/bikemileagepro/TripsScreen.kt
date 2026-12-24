@@ -123,7 +123,7 @@ internal fun TripsScreen(
             if (live.state == TripState.IDLE) {
                 if (ui.waitingForMovement) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        CardLabel(if (ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Ready to ride · Waiting for movement")
+                        CardLabel(if (ui.gpsSignalMissing) "GPS off · Ride detection enabled" else RideTrackingService.waitingStatus.collectAsState().value)
                         TextButton(onClick = env.actions::disableGpsDetection) { Text("Turn off detection") }
                     }
                 } else {
@@ -422,7 +422,7 @@ internal fun LiveTripMapScreen(env: Env) {
                     Button(onClick = env.actions::stopTrip, modifier = Modifier.weight(1f)) { Text(stopLabel(live)) }
                 }
             } else if (env.ui.waitingForMovement) {
-                CardLabel(if (env.ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Ready to ride · Waiting for movement")
+                CardLabel(if (env.ui.gpsSignalMissing) "GPS off · Ride detection enabled" else RideTrackingService.waitingStatus.collectAsState().value)
                 TextButton(onClick = env.actions::disableGpsDetection) { Text("Turn off detection") }
             } else CardLabel("Trip ended")
         }
