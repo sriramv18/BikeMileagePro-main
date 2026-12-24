@@ -142,7 +142,7 @@ internal fun TripsScreen(
                     onClick = { env.actions.stopTrip() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = AccentInk)
-                ) { Text("Stop trip") }
+                ) { Text(stopLabel(live)) }
             }
         }
         if (live.state == TripState.RUNNING) item {
@@ -403,7 +403,7 @@ internal fun LiveTripMapScreen(env: Env) {
                         onClick = { if (live.state == TripState.PAUSED) env.actions.resumeTrip() else env.actions.pauseTrip() },
                         modifier = Modifier.weight(1f)
                     ) { Text(if (live.state == TripState.PAUSED) "Resume" else "Pause") }
-                    Button(onClick = env.actions::stopTrip, modifier = Modifier.weight(1f)) { Text("Stop & save") }
+                    Button(onClick = env.actions::stopTrip, modifier = Modifier.weight(1f)) { Text(stopLabel(live)) }
                 }
             } else if (env.ui.waitingForMovement) {
                 CardLabel(if (env.ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Ready to ride · Waiting for movement")
@@ -624,3 +624,6 @@ private fun SpeedBadge(speed: Double?, label: String, modifier: Modifier = Modif
         Text("km/h", color = Color.White, fontSize = 10.sp, lineHeight = 12.sp)
     }
 }
+
+private fun stopLabel(trip: ActiveTrip): String =
+    if (TripMinimum.reached(trip.distanceKm, trip.movingMs)) "Stop & save" else "Stop & discard"

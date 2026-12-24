@@ -777,7 +777,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val unknown = (elapsedMillis - trip.movingMs - (trip.idleMillis ?: 0)).coerceAtLeast(0)
         val minutes = Math.round((elapsedMillis + paused) / 60000.0).toInt()
         var saved = false
-        if (trip.distanceKm > 0.0 || trip.startLat != null) {
+        val eligible = TripMinimum.reached(trip.distanceKm, trip.movingMs)
+        if (eligible) {
             val points = db.activePoints(trip.uid)
             val startLat = trip.startLat ?: points.firstOrNull()?.first
             val startLon = trip.startLon ?: points.firstOrNull()?.second
@@ -801,12 +802,13 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             )
         }
         trace(if (saved) "trip_saved" else "trip_unsaved", km = trip.distanceKm, unknown = unknown)
-        if (!saved && trip.startLat == null && trip.distanceKm <= 0.0) GpsLog.delete(this, trip.uid)
+        if (!eligible) GpsLog.delete(this, trip.uid)
         logUid = ""
-        // Only clear the active trip after the row is written (the unique uid makes a replay harmless).
+        // Clear the session after saving or deliberately discarding a short ride.
         store.clear()
         db.clearActivePoints()
         val result = when {
+            !eligible -> "Trip discarded. Saving requires ${TripMinimum.METRES} m and ${TripMinimum.MOVING_SECONDS} seconds of movement."
             saved && loss != null -> "${loss.message}. Trip saved (${fmt(trip.distanceKm, 2)} km)."
             saved -> "Trip saved (${fmt(trip.distanceKm, 2)} km)."
             loss != null -> "${loss.message}. Trip ended."
@@ -817,7 +819,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 .putExtra(EXTRA_SAVED, saved).putExtra(EXTRA_DISTANCE, trip.distanceKm)
                 .putExtra(EXTRA_RESULT_MESSAGE, result)
         )
-        if (loss != null || saved) showTripResult(if (saved) "Ride saved" else "Ride ended", result)
+        if (!eligible || loss != null || saved) showTripResult(if (saved) "Ride saved" else "Ride ended", result)
         stopForegroundAndSelf()
     }
 
