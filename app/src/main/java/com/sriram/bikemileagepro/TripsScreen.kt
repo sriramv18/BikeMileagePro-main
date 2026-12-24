@@ -82,7 +82,7 @@ internal fun TripsScreen(
                             CardLabel("Distance")
                             Text("${fmt(live.distanceKm)} km", color = White, fontSize = 37.sp, lineHeight = 43.sp, fontWeight = FontWeight.Bold)
                         }
-                        if (live.state == TripState.RUNNING) StatusChip("Live", Teal)
+                        if (live.state == TripState.RUNNING) StatusChip(if (ui.gpsSignalMissing) "GPS issue" else "Live", if (ui.gpsSignalMissing) Orange else Teal)
                         if (live.state == TripState.PAUSED) StatusChip("Paused", Orange)
                     }
                     if (route.isNotEmpty() || ui.waitingForMovement || live.state != TripState.IDLE) {
@@ -115,7 +115,7 @@ internal fun TripsScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ScreenMetric("Time", formatDuration(ui.elapsedMs), Modifier.weight(1f), compact = true)
-                ScreenMetric("Speed", live.speedKmh.toInt().toString(), Modifier.weight(1f), "km/h", compact = true)
+                ScreenMetric("Speed", if (ui.gpsSignalMissing) "—" else live.speedKmh.toInt().toString(), Modifier.weight(1f), "km/h", compact = true)
                 ScreenMetric("Moving", formatDuration(live.movingMs), Modifier.weight(1f), compact = true)
             }
         }
@@ -149,7 +149,7 @@ internal fun TripsScreen(
         if (live.state == TripState.RUNNING) item {
             val remaining = ui.gpsStopRemainingMs
             when {
-                ui.gpsSignalMissing -> CardLabel("Waiting for a GPS fix")
+                ui.gpsSignalMissing -> CardLabel(RideTrackingService.recoveryStatus.collectAsState().value)
                 remaining != null -> Column {
                     CardLabel("Auto-save in ${formatDuration(remaining)}")
                     TextButton(onClick = env.actions::keepRecording) { Text("Keep recording") }
@@ -410,10 +410,11 @@ internal fun LiveTripMapScreen(env: Env) {
         summary = {
             ScreenMetric("Distance", fmt(live.distanceKm, 2), Modifier.weight(1f), "km", compact = true)
             ScreenMetric("Time", formatDuration(env.ui.elapsedMs), Modifier.weight(1f), compact = true)
-            ScreenMetric("Speed", fmt(live.speedKmh, 0), Modifier.weight(1f), "km/h", compact = true)
+            ScreenMetric("Speed", if (env.ui.gpsSignalMissing) "—" else fmt(live.speedKmh, 0), Modifier.weight(1f), "km/h", compact = true)
         },
         controls = {
             if (live.state != TripState.IDLE) {
+                if (env.ui.gpsSignalMissing) CardLabel(RideTrackingService.recoveryStatus.collectAsState().value)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { if (live.state == TripState.PAUSED) env.actions.resumeTrip() else env.actions.pauseTrip() },
