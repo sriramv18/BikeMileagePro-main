@@ -574,7 +574,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 ).build())
             } else builder.addAction(toggle)
         }
-        return builder.setContentTitle("Bike Mileage Pro")
+        return builder.setContentTitle("MotorPulse")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentIntent(openTripsIntent())

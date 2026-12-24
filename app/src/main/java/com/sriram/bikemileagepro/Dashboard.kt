@@ -31,12 +31,12 @@ private enum class MileageChartSource(val label: String) { TRIPS("Per trip"), FI
 internal fun DashboardScreen(
     context: Context, fuels: List<FuelRecord>, trips: List<TripRecord>,
     intervals: List<FuelInterval>, tripMileage: Map<Long, TripMileage?>, activeTrip: ActiveTrip?,
-    vehicleName: String, onTrips: () -> Unit, onFuel: () -> Unit, onVehicle: () -> Unit, onAnalytics: () -> Unit
+    tank: TankState, onTank: (String) -> Unit, vehicleName: String, onTrips: () -> Unit, onFuel: () -> Unit, onVehicle: () -> Unit, onAnalytics: () -> Unit
 ) {
     val prefs = remember { context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
     var period by remember { mutableStateOf(Period.entries.firstOrNull { it.name == prefs.getString("chart_period", "DAY") } ?: Period.DAY) }
     var metric by remember { mutableStateOf(ChartMetric.entries.firstOrNull { it.name == prefs.getString("chart_metric", "DISTANCE") } ?: ChartMetric.DISTANCE) }
-    var source by remember {
+    var source by remember(vehicleName, tripMileage.isNotEmpty()) {
         mutableStateOf(if (tripMileage.values.any { it != null }) MileageChartSource.TRIPS else MileageChartSource.FILLS)
     }
     val display = ChartDisplay.entries.firstOrNull { it.name == prefs.getString("chart_display", null) }
@@ -50,8 +50,8 @@ internal fun DashboardScreen(
     val today = LocalDate.now().toString()
     val month = YearMonth.now()
     val lastMonth = month.minusMonths(1)
-    val travelBuckets = remember(trips, period) {
-        MileageCalc.mileageBuckets(emptyList(), period, trips)
+    val travelBuckets = remember(trips, tripMileage, period) {
+        tripTrend(trips, tripMileage, period)
     }
     val buckets = remember(metric, period, source, intervals, travelBuckets, trips, fuels) {
         when (metric) {
@@ -84,15 +84,19 @@ internal fun DashboardScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        BikePhotoCard(vehicleName, compact = true)
-        Text(vehicleName, color = White, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
-        Text("● Active vehicle", color = Teal, fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
-        val overall = MileageCalc.overall(intervals, trips)
+        if (tank.profile != null) TankCard(tank, today, onFuel, onTank)
+        else {
+            BikePhotoCard(vehicleName, compact = true)
+            Button(onClick = { onTank("setup") }, modifier = Modifier.fillMaxWidth()) { Text("Set up virtual fuel tank") }
+        }
+        val measured = MileageCalc.overall(intervals, trips)
+        val overall = if (measured > 0) measured else tank.rate
+        val estimated = tripMileage.values.any { it != null && it.source != "Actual" }
         ScreenCard {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.LocalGasStation, null, tint = Teal, modifier = Modifier.size(36.dp))
                 Column(Modifier.weight(1f)) {
-                    CardLabel("Mileage (overall)")
+                    CardLabel(if (measured > 0) "Recorded mileage" else "Expected mileage")
                     Text(if (overall.isFinite() && overall > 0) "${fmt(overall)} km/L" else "—", color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 }
                 if (intervals.size >= 2) changeFrom(intervals.last().kmPerL, intervals[intervals.lastIndex - 1].kmPerL, "")?.let { Text(it.first, color = it.second, fontSize = 11.sp) }
@@ -101,10 +105,12 @@ internal fun DashboardScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ScreenMetric("Distance", fmt(trips.filter { it.distanceKm.isFinite() && it.distanceKm >= 0 }.sumOf { it.distanceKm }), Modifier.weight(1f), "km", compact = true)
             ScreenMetric("Fuel spend", "₹" + fmt(fuels.filter { it.amount.isFinite() && it.amount >= 0 }.sumOf { it.amount }, 0), Modifier.weight(1f), compact = true)
-            val average = tripMileage.values.mapNotNull { it?.kmPerL?.takeIf { v -> v.isFinite() && v > 0 } }
-            ScreenMetric("Avg trip", if (average.isEmpty()) "—" else fmt(average.average()), Modifier.weight(1f), "km/L", compact = true)
+            val average = tripRate(trips, tripMileage)
+            ScreenMetric(if (estimated) "Est. trip avg" else "Avg trip", if (average <= 0) "—" else fmt(average), Modifier.weight(1f), "km/L", compact = true)
         }
-        AnalyticsPanel("Ride analytics · this month", MileageCalc.mileageBuckets(intervals.filter { it.endDate.startsWith(month.toString()) }, Period.DAY), ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
+        val monthly = tripTrend(trips.filter { it.date.startsWith(month.toString()) }, tripMileage, Period.DAY)
+        AnalyticsPanel(if (estimated) "Trip mileage · includes estimates" else "Trip mileage · this month",
+            monthly, ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             DashboardAction("Trips", Icons.Default.Route, onTrips, Modifier.weight(1f))
             DashboardAction("Add fuel", Icons.Default.LocalGasStation, onFuel, Modifier.weight(1f))
@@ -158,6 +164,7 @@ internal fun DashboardScreen(
                     Text("${metric.label} by ${period.label.lowercase()}", Modifier.weight(1f),
                         color = White, fontWeight = FontWeight.Bold)
                 }
+                if (metric == ChartMetric.MILEAGE && source == MileageChartSource.TRIPS && estimated) CardLabel("Includes estimates. Add measured fuel to a ride for actual mileage.")
                 if (metric == ChartMetric.TRIPS) CardLabel("Counts completed rides for this vehicle.")
                 if (buckets.isEmpty()) {
                     CardLabel(when (metric) {
@@ -166,8 +173,8 @@ internal fun DashboardScreen(
                         else -> "Save a ride to see this chart."
                     })
                 } else {
-                    val total = if (metric == ChartMetric.MILEAGE) buckets.map { it.value }.average() else buckets.sumOf { it.value }
-                    CardLabel(if (metric == ChartMetric.MILEAGE) "Average shown" else "Total")
+                    val total = if (metric == ChartMetric.MILEAGE) buckets.last().value else buckets.sumOf { it.value }
+                    CardLabel(if (metric == ChartMetric.MILEAGE) "Latest period" else "Total")
                     Text(metric.chartValue(total), color = White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (metric == ChartMetric.TRIPS) {
@@ -209,7 +216,7 @@ private fun DashboardCountChip(text: String, color: Color = Ink.copy(alpha = 0.5
 
 
 @Composable
-internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord>, intervals: List<FuelInterval>) {
+internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord>, intervals: List<FuelInterval>, rates: Map<Long, TripMileage?>) {
     var period by remember { mutableStateOf(Period.MONTH) }
     val distance = MileageCalc.distanceBuckets(trips, period)
     val spend = MileageCalc.spendBuckets(fuels, period)
@@ -223,6 +230,7 @@ internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenSegments(Period.entries, period, { it.label }) { period = it }
+        AnalyticsPanel(if (rates.values.any { it != null && it.source != "Actual" }) "Trip mileage · includes estimates" else "Trip mileage", tripTrend(trips, rates, period), ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
         AnalyticsPanel("Mileage trend · full tank", mileage, ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
         AnalyticsPanel("Distance travelled", distance, ChartMetric.DISTANCE, ChartDisplay.BAR, Teal)
         AnalyticsPanel("Fuel expenditure", spend, ChartMetric.SPEND, ChartDisplay.BAR, SpendAccent)

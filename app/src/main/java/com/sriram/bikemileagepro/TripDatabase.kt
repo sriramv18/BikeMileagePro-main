@@ -49,7 +49,7 @@ data class FuelRecord(
  * Schema v6 adds coverage, timing and point metadata without rewriting historic routes.
  */
 class TripDatabase(private val appContext: Context) :
-    SQLiteOpenHelper(appContext, "bike_mileage_pro.db", null, 6) {
+    SQLiteOpenHelper(appContext, "bike_mileage_pro.db", null, 7) {
 
     private companion object {
         const val VEHICLES_SQL = """CREATE TABLE IF NOT EXISTS vehicles (
@@ -105,6 +105,7 @@ class TripDatabase(private val appContext: Context) :
         )""")
         db.execSQL(POINTS_SQL)
         addIntegrityColumns(db)
+        createTanks(db)
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_trips_uid ON trips(uid)")
         db.execSQL(TRIPS_WEEK_INDEX)
         insertVehicle(db, "My motorcycle", "", "", "", "")
@@ -160,8 +161,45 @@ class TripDatabase(private val appContext: Context) :
             }
             db.execSQL(TRIPS_WEEK_INDEX)
         }
+        if (oldVersion < 7) createTanks(db)
         if (oldVersion < 6) addIntegrityColumns(db)
         if (oldVersion < 5) db.execSQL("ALTER TABLE trips ADD COLUMN ride_stops TEXT NOT NULL DEFAULT ''")
+    }
+
+    private fun createTanks(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE tank_config(vehicle_id INTEGER PRIMARY KEY, capacity REAL NOT NULL, expected REAL NOT NULL, price REAL NOT NULL, warning REAL NOT NULL, automatic INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE tank_levels(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL, date TEXT NOT NULL, litres REAL NOT NULL, last_trip INTEGER NOT NULL, last_fuel INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX tank_vehicle ON tank_levels(vehicle_id,id)")
+    }
+
+    internal fun tankProfile(id: Long): TankProfile? =
+        readableDatabase.rawQuery("SELECT capacity,expected,price,warning,automatic FROM tank_config WHERE vehicle_id=?", arrayOf(id.toString())).use {
+            if (!it.moveToFirst()) null else TankProfile(it.getDouble(0), it.getDouble(1), it.getDouble(2), it.getDouble(3), it.getInt(4) == 1)
+        }
+
+    internal fun tankAdjustments(id: Long): List<TankEvent> = buildList {
+        readableDatabase.rawQuery("SELECT date,id,litres,last_trip,last_fuel FROM tank_levels WHERE vehicle_id=? ORDER BY id", arrayOf(id.toString())).use {
+            while (it.moveToNext()) add(TankEvent(it.getString(0), it.getLong(1), 0, it.getDouble(2),
+                lastTrip = it.getLong(3), lastFuel = it.getLong(4)))
+        }
+    }
+
+    internal fun saveTank(id: Long, profile: TankProfile, level: Double?) {
+        require(TankMath.positive(profile.capacity) && TankMath.positive(profile.expected) &&
+            TankMath.positive(profile.price) && profile.warning in 0.0..profile.capacity &&
+            (level == null || level in 0.0..profile.capacity))
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            require(level != null || tankProfile(id) != null)
+            db.execSQL("INSERT OR REPLACE INTO tank_config VALUES (?,?,?,?,?,?)",
+                arrayOf(id, profile.capacity, profile.expected, profile.price, profile.warning, if (profile.automatic) 1 else 0))
+            if (level != null) db.execSQL("""INSERT INTO tank_levels(vehicle_id,date,litres,last_trip,last_fuel)
+                VALUES(?,?,?,(SELECT COALESCE(MAX(id),0) FROM trips WHERE vehicle_id=?),
+                (SELECT COALESCE(MAX(id),0) FROM fuel WHERE vehicle_id=?))""",
+                arrayOf(id, java.time.LocalDateTime.now().format(tankClock), level, id, id))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 
     private fun addIntegrityColumns(db: SQLiteDatabase) {
@@ -219,6 +257,8 @@ class TripDatabase(private val appContext: Context) :
             }
             db.delete("trips", "vehicle_id = ?", arrayOf(id.toString()))
             db.delete("fuel", "vehicle_id = ?", arrayOf(id.toString()))
+            db.delete("tank_levels", "vehicle_id = ?", arrayOf(id.toString()))
+            db.delete("tank_config", "vehicle_id = ?", arrayOf(id.toString()))
             db.delete("vehicles", "id = ?", arrayOf(id.toString()))
             db.setTransactionSuccessful()
         } finally {
@@ -253,10 +293,14 @@ class TripDatabase(private val appContext: Context) :
         return id != -1L
     }
 
-    fun trips(vehicleId: Long, limit: Int = 300): List<TripRecord> {
+    fun tripDetails(vehicleId: Long, id: Long) = trips(vehicleId, 1, false, id).firstOrNull()
+
+    fun trips(vehicleId: Long, limit: Int = 300, summary: Boolean = false, tripId: Long? = null): List<TripRecord> {
         val out = mutableListOf<TripRecord>()
+        val columns = if (summary) TRIP_COLS.replace("COALESCE(route,'')", "''").replace(",ride_stops,", ", '',") else TRIP_COLS
+        val condition = if (tripId == null) "" else " AND id = $tripId"
         readableDatabase.rawQuery(
-            "SELECT $TRIP_COLS FROM trips WHERE vehicle_id = ? ORDER BY id DESC LIMIT $limit",
+            "SELECT $columns FROM trips WHERE vehicle_id = ?$condition ORDER BY id DESC LIMIT $limit",
             arrayOf(vehicleId.toString())
         ).use { c ->
             while (c.moveToNext()) {
@@ -392,14 +436,14 @@ class TripDatabase(private val appContext: Context) :
         return out
     }
 
-    fun validateFuelEntry(vehicleId: Long, litres: Double, amount: Double, odometer: Double): String? {
+    fun validateFuelEntry(vehicleId: Long, litres: Double, amount: Double, odometer: Double, date: String = "~"): String? {
         if (!litres.isFinite() || litres <= 0.0) return "Fuel quantity must be greater than zero."
         if (!amount.isFinite() || amount < 0.0) return "Enter a valid fuel amount."
         if (!odometer.isFinite() || odometer < 0.0) return "Enter a valid odometer reading."
-        val latest = fuels(vehicleId).lastOrNull()
-        if (latest != null && odometer <= latest.odometerKm) {
-            return "Odometer must be greater than the previous entry (${latest.odometerKm} km)."
-        }
+        val records = fuels(vehicleId)
+        if (records.any { it.odometerKm == odometer }) return "This odometer reading is already recorded."
+        if (records.any { (it.date < date && it.odometerKm > odometer) ||
+                (it.date > date && it.odometerKm < odometer) }) return "Check the refill date and odometer against adjacent receipts."
         return null
     }
 
