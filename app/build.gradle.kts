@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
 
-        versionCode = 41
-        versionName = "1.1.22"
+        versionCode = 42
+        versionName = "1.1.23"
     }
 
     if (System.getenv("BIKE_MILEAGE_TEST_APK") == "true") {

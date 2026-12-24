@@ -82,15 +82,25 @@ internal fun TripMap(
     }
     if (validPoints.isEmpty()) {
         Box(modifier.background(Ink), contentAlignment = Alignment.Center) {
-            CardLabel(if (live) "Waiting for GPS route points…" else "No route was recorded for this trip.")
+            if (live) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.material3.CircularProgressIndicator(color = Teal, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("Finding your location…", color = White)
+            } else CardLabel("No route was recorded for this trip.")
         }
     } else if (onlineMaps && rememberHasInternet()) {
-        OpenStreetRoute(validPoints, live, modifier, stops, selectedStop)
+        key(darkAppearance) { OpenStreetRoute(validPoints, live, modifier, stops, selectedStop) }
     } else {
         Box(modifier) {
-            RouteMap(validPoints, height = height, modifier = Modifier.matchParentSize(),
+            if (live && validPoints.size == 1) {
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.MyLocation, "Current location", tint = Teal)
+                    Text(GeoNames.coords(validPoints.first().first, validPoints.first().second), color = White)
+                    CardLabel("Offline · GPS position")
+                }
+            } else RouteMap(validPoints, height = height, modifier = Modifier.matchParentSize(),
                 stops = stops, selectedStop = selectedStop)
-            Surface(
+            if (!live || validPoints.size > 1) Surface(
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
                 color = Ink, shape = RoundedCornerShape(6.dp)
             ) {
@@ -145,6 +155,13 @@ private fun OpenStreetRoute(
             controller.setZoom(16.0)
             controller.setCenter(route.last())
             overlayManager.tilesOverlay.apply {
+                // Tint only the street tiles. Route, markers and attribution retain their colors.
+                if (darkAppearance) setColorFilter(android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                    -0.36f, -0.55f, -0.09f, 0f, 269f,
+                    -0.55f, -0.16f, -0.29f, 0f, 285f,
+                    -0.43f, -0.65f,  0.08f, 0f, 303f,
+                     0f,     0f,     0f,    1f,   0f
+                )))
                 setLoadingBackgroundColor(Ink.toArgb())
                 setLoadingLineColor(Panel.toArgb())
             }
@@ -154,42 +171,41 @@ private fun OpenStreetRoute(
     val paths = remember(map) { mutableListOf<Polyline>() }
     fun newPath(): Polyline =
         Polyline(map).apply {
-            outlinePaint.color = Teal.toArgb()
+            outlinePaint.color = if (darkAppearance) 0xFF2196FF.toInt() else 0xFF1565EB.toInt()
             outlinePaint.strokeWidth = with(context.resources.displayMetrics) { 4f * density }
             setInfoWindow(null)
             map.overlays.add(0, this)
         }
-    val startMarker = remember(map) {
-        Marker(map).apply {
-            title = "Start"
-            textLabelBackgroundColor = Green.toArgb()
-            textLabelForegroundColor = AccentInk.toArgb()
-            textLabelFontSize = padding / 2
-            setTextIcon("Start")
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_TOP)
+    fun dot(titleText: String, tint: Int, halo: Boolean): Marker {
+        val size = padding * 2
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val center = size / 2f
+        fun circle(scale: Float, color: Int) {
+            paint.color = color
+            canvas.drawCircle(center, center, center * scale, paint)
+        }
+        if (halo) circle(1f, 0x402563EB)
+        circle(0.46f, android.graphics.Color.WHITE)
+        circle(0.34f, tint)
+        return Marker(map).apply {
+            title = titleText
+            icon = android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             setInfoWindow(null)
             map.overlays.add(this)
         }
     }
-    val endMarker = remember(map, live) {
-        Marker(map).apply {
-            title = if (live) "Current" else "End"
-            textLabelBackgroundColor = Orange.toArgb()
-            textLabelForegroundColor = AccentInk.toArgb()
-            textLabelFontSize = padding / 2
-            setTextIcon(title)
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-            setInfoWindow(null)
-            map.overlays.add(this)
-        }
-    }
+    val startMarker = remember(map) { dot("Start", 0xFF007E63.toInt(), false) }
+    val endMarker = remember(map) { dot(if (live) "Current" else "End", 0xFF1565FF.toInt(), true) }
     val stopMarkers = remember(map, stops, selectedStop, padding) {
         stops.mapIndexed { index, stop ->
             Marker(map).apply {
                 position = GeoPoint(stop.latitude, stop.longitude)
                 title = "Stop ${index + 1}"
-                textLabelBackgroundColor = (if (index == selectedStop) Teal else White).toArgb()
-                textLabelForegroundColor = (if (index == selectedStop) AccentInk else Ink).toArgb()
+                textLabelBackgroundColor = (if (index == selectedStop) White else TripAccent).toArgb()
+                textLabelForegroundColor = Ink.toArgb()
                 textLabelFontSize = padding / 2
                 setTextIcon("${index + 1}")
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
@@ -238,6 +254,7 @@ private fun OpenStreetRoute(
         }
         points.forEach { (lat, lon) -> if (lat.isNaN()) flush() else segment.add(GeoPoint(lat, lon)) }
         flush()
+        startMarker.setEnabled(!live || route.size > 1)
         startMarker.position = route.first()
         endMarker.position = route.last()
         map.invalidate()
@@ -290,10 +307,10 @@ private fun OpenStreetRoute(
         }
         IconButton(
             onClick = { follow = live; recenter++ },
-            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(44.dp)
+            modifier = Modifier.align(if (live) Alignment.TopEnd else Alignment.BottomEnd).padding(4.dp).size(44.dp)
                 .clip(RoundedCornerShape(12.dp)).background(Ink.copy(alpha = 0.85f))
         ) {
-            Icon(Icons.Default.MyLocation, contentDescription = "Recenter trip map", tint = White)
+            Icon(Icons.Default.MyLocation, contentDescription = "Recenter trip map", tint = TripAccent)
         }
     }
 }
