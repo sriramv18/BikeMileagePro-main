@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -83,7 +84,16 @@ internal fun TripsScreen(
                         if (live.state == TripState.RUNNING) StatusChip("Live", Teal)
                         if (live.state == TripState.PAUSED) StatusChip("Paused", Orange)
                     }
-                    if (route.isNotEmpty()) TripMap(route, onlineMaps, live = true, height = 180.dp)
+                    if (route.isNotEmpty() || ui.waitingForMovement || live.state != TripState.IDLE) {
+                        Box(Modifier.fillMaxWidth()) {
+                            TripMap(route, onlineMaps, live = true, height = 190.dp)
+                            if (live.state == TripState.RUNNING) SpeedBadge(
+                                live.speedKmh.takeUnless { ui.gpsSignalMissing }, "Now",
+                                Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                        }
+                        if (ui.waitingForMovement && route.isNotEmpty())
+                            TextButton(onClick = onOpenMap) { Text("Open full map") }
+                    }
                     else Box(Modifier.fillMaxWidth().heightIn(min = 105.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Default.Route, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
@@ -146,7 +156,7 @@ internal fun TripsScreen(
             }
         }
         if (live.state != TripState.IDLE && live.stops.isNotEmpty()) item {
-            RideTimeline(live.stops, live.distanceKm)
+            RideTimeline(live.stops, live.distanceKm, movingMs = live.movingMs, endName = "Current position")
         }
         item {
             Column {
@@ -285,7 +295,7 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
         Text("From: " + startPlace.ifBlank { "Start marker" }, color = White)
         Text("To: " + endPlace.ifBlank { "End marker" }, color = White)
         val idle = idleBreakdown(trip.idleSeconds, trip.stops)
-        RideTimeline(trip.stops, trip.distanceKm, stopNames, otherIdleSeconds = idle.otherSeconds,
+        RideTimeline(trip.stops, trip.distanceKm, stopNames, movingMs = trip.movingMs, otherIdleSeconds = idle.otherSeconds,
             startName = startPlace.ifBlank { "Start" }, endName = endPlace.ifBlank { "End" },
             onStopSelected = { selectedStop = if (selectedStop == it) null else it }
         )
@@ -367,7 +377,8 @@ private fun liveRoute(env: Env): List<Pair<Double, Double>> {
             route = withContext(Dispatchers.IO) { env.db.activePoints(live.uid) }
         }
     }
-    return route
+    val preview by RideTrackingService.waitingPosition.collectAsState()
+    return if (live.state == TripState.IDLE && env.ui.waitingForMovement) listOfNotNull(preview) else route
 }
 
 @Composable
@@ -402,7 +413,7 @@ internal fun LiveTripMapScreen(env: Env) {
     ) {
         CardLabel("Max speed ${fmt(live.maxSpeed, 0)} km/h")
         live.idleMillis?.let { CardLabel("Idle ${idleLabel(it / 1000)}") }
-        RideTimeline(live.stops, live.distanceKm)
+        RideTimeline(live.stops, live.distanceKm, movingMs = live.movingMs, endName = "Current position")
         elevationLabel(live.ascentMeters, live.descentMeters)?.let { CardLabel(it) }
 
 
@@ -412,26 +423,27 @@ internal fun LiveTripMapScreen(env: Env) {
 @Composable
 private fun RideTimeline(
     stops: List<RideStop>, totalKm: Double, stopNames: Map<Int, String> = emptyMap(),
+    movingMs: Long,
     startName: String = "Start", endName: String = "End", otherIdleSeconds: Long = 0L, onStopSelected: ((Int) -> Unit)? = null
 ) {
-    if (stops.isEmpty() && otherIdleSeconds == 0L) return
+    if (stops.isEmpty() && otherIdleSeconds == 0L && totalKm <= 0.0) return
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        CardLabel("Trip timeline")
+        CardLabel("Trip timeline · Average moving speed")
         stops.forEachIndexed { index, stop ->
             val previousKm = stops.getOrNull(index - 1)?.distanceKm ?: 0.0
             val from = if (index == 0) startName else stopNames[index - 1] ?: "Stop $index"
             val place = stopNames[index]
             val stopNumber = index + 1
             val destination = place ?: "Stop $stopNumber"
-            RideTimelineRow("$from → $destination", "${fmt((stop.distanceKm - previousKm).coerceAtLeast(0.0), 2)} km")
-            val label = if (place != null) "Stop $stopNumber · $place" else "Stop $stopNumber · Map marker"
-            RideTimelineRow(label, "Idle ${idleLabel(stop.seconds)}",
-                onClick = onStopSelected?.let { select -> { select(index) } })
+            val km = (stop.distanceKm - previousKm).coerceAtLeast(0.0)
+            LegCard("$from → $destination", km, stop.seconds,
+                legAverage(km, stops.getOrNull(index - 1), stop.movingMs),
+                onStopSelected?.let { select -> { select(index) } })
         }
-        val lastLegKm = stops.lastOrNull()?.let { totalKm - it.distanceKm } ?: 0.0
+        val lastLegKm = totalKm - (stops.lastOrNull()?.distanceKm ?: 0.0)
         if (lastLegKm >= 0.01) {
-            val from = stopNames[stops.lastIndex] ?: "Stop ${stops.size}"
-            RideTimelineRow("$from → $endName", "${fmt(lastLegKm, 2)} km")
+            val from = if (stops.isEmpty()) startName else stopNames[stops.lastIndex] ?: "Stop ${stops.size}"
+            LegCard("$from → $endName", lastLegKm, null, legAverage(lastLegKm, stops.lastOrNull(), movingMs))
         }
         if (otherIdleSeconds > 0L) {
             RideTimelineRow("Other idle · No saved stop location", idleLabel(otherIdleSeconds))
@@ -579,5 +591,36 @@ private fun TripLogDownload(context: Context, trip: TripRecord) {
                 else "Saved points only. GPS rejection reasons are unavailable.")
         }
         null -> Unit
+    }
+}
+
+@Composable
+private fun LegCard(label: String, km: Double, idle: Long?, average: Double?, select: (() -> Unit)? = null) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().then(if (select == null) Modifier else Modifier.clickable(onClick = select)),
+        shape = RoundedCornerShape(16.dp), color = Panel
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(label, color = White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(fmt(km, 2) + " km" + (idle?.let { "  ·  Idle " + idleLabel(it) } ?: ""),
+                    color = Teal, fontSize = 13.sp)
+            }
+            SpeedBadge(average, "Avg")
+        }
+    }
+}
+
+@Composable
+private fun SpeedBadge(speed: Double?, label: String, modifier: Modifier = Modifier) {
+    val gold = Color(0xFFFFCB42)
+    Column(modifier.sizeIn(minWidth = 70.dp, minHeight = 70.dp)
+        .background(Color(0xFF111827), CircleShape).border(2.dp, gold, CircleShape).padding(7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(label, color = Color.White, fontSize = 10.sp, lineHeight = 12.sp)
+        Text(speed?.let { fmt(it, 0) } ?: "—", color = gold, fontSize = 20.sp,
+            lineHeight = 23.sp, fontWeight = FontWeight.Bold)
+        Text("km/h", color = Color.White, fontSize = 10.sp, lineHeight = 12.sp)
     }
 }

@@ -82,15 +82,25 @@ internal fun TripMap(
     }
     if (validPoints.isEmpty()) {
         Box(modifier.background(Ink), contentAlignment = Alignment.Center) {
-            CardLabel(if (live) "Waiting for GPS route points…" else "No route was recorded for this trip.")
+            if (live) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.material3.CircularProgressIndicator(color = Teal, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("Finding your location…", color = androidx.compose.ui.graphics.Color.White)
+            } else CardLabel("No route was recorded for this trip.")
         }
     } else if (onlineMaps && rememberHasInternet()) {
         OpenStreetRoute(validPoints, live, modifier, stops, selectedStop)
     } else {
         Box(modifier) {
-            RouteMap(validPoints, height = height, modifier = Modifier.matchParentSize(),
+            if (live && validPoints.size == 1) {
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.MyLocation, "Current location", tint = Teal)
+                    Text(GeoNames.coords(validPoints.first().first, validPoints.first().second), color = White)
+                    CardLabel("Offline · GPS position")
+                }
+            } else RouteMap(validPoints, height = height, modifier = Modifier.matchParentSize(),
                 stops = stops, selectedStop = selectedStop)
-            Surface(
+            if (!live || validPoints.size > 1) Surface(
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
                 color = Ink, shape = RoundedCornerShape(6.dp)
             ) {
@@ -177,8 +187,25 @@ private fun OpenStreetRoute(
             textLabelBackgroundColor = Orange.toArgb()
             textLabelForegroundColor = AccentInk.toArgb()
             textLabelFontSize = padding / 2
-            setTextIcon(title)
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            if (live) {
+                val size = padding * 2
+                val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                val center = size / 2f
+                fun circle(scale: Float, color: Int) {
+                    paint.color = color
+                    canvas.drawCircle(center, center, center * scale, paint)
+                }
+                circle(1f, 0x332563EB)
+                circle(0.47f, android.graphics.Color.WHITE)
+                circle(0.35f, 0xFF2563EB.toInt())
+                icon = android.graphics.drawable.BitmapDrawable(context.resources, bitmap)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            } else {
+                setTextIcon(title)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+            }
             setInfoWindow(null)
             map.overlays.add(this)
         }
@@ -238,6 +265,7 @@ private fun OpenStreetRoute(
         }
         points.forEach { (lat, lon) -> if (lat.isNaN()) flush() else segment.add(GeoPoint(lat, lon)) }
         flush()
+        startMarker.setEnabled(!live || route.size > 1)
         startMarker.position = route.first()
         endMarker.position = route.last()
         map.invalidate()

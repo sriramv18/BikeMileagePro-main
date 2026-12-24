@@ -74,6 +74,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             context.getSharedPreferences(GPS_DETECTION_PREFS, MODE_PRIVATE)
                 .getLong("vehicle_id", -1L).takeIf { it >= 0L }
         private const val GPS_IDLE_GAP_MS = COVERAGE_LIMIT_MS
+        private val preview = kotlinx.coroutines.flow.MutableStateFlow<Pair<Double, Double>?>(null)
+        val waitingPosition: kotlinx.coroutines.flow.StateFlow<Pair<Double, Double>?> = preview
         var waitingVehicleId: Long? = null
             private set
         var gpsStopRemainingMs: Long? = null
@@ -169,6 +171,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         refreshNotification(store.load())
         ping()
     }
+    private val expirePreview = Runnable { preview.value = null }
     private val waitingListener = object : LocationListener {
         override fun onLocationChanged(fix: Location) {
             val vehicleId = waitingVehicleId ?: return
@@ -187,6 +190,13 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 }
             }
             trace(if (prior == null) "first" else "waiting_for_motion", fix)
+            // Display only. Never write a preview point to the active trip.
+            val freshness = 15_000L - (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000L
+            if (freshness > 0) {
+                preview.value = fix.latitude to fix.longitude
+                handler.removeCallbacks(expirePreview)
+                handler.postDelayed(expirePreview, freshness)
+            }
             departureFixes.add(fix)
             if (departureFixes.size > DepartureWindow.SIZE) departureFixes.removeAt(0)
             if (departureFixes.size < DepartureWindow.SIZE) return
@@ -243,6 +253,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
 
     private fun stopWaiting() {
         if (waitingVehicleId == null) return
+        handler.removeCallbacks(expirePreview)
+        preview.value = null
         waitingVehicleId = null
         gpsSignalMissing = false
         resetMovement()
@@ -288,7 +300,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val seconds = minOf(stationaryMillis / 1000L, remainingSeconds)
         if (seconds < 5L) return trip
         val updated = trip.copy(stops = trip.stops + RideStop(
-            trip.distanceKm, seconds, anchor.latitude, anchor.longitude
+            trip.distanceKm, seconds, anchor.latitude, anchor.longitude, trip.movingMs
         ))
         store.save(updated)
         return updated

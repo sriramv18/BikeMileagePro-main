@@ -380,8 +380,9 @@ private fun MileageApp(env: Env) {
 
     val details = remember(version, vehicle.id) { vehicleDetails(env.context, vehicle.id) }
     val trips = remember(version, vehicle.id) { db.trips(vehicle.id) }
-    LaunchedEffect(selected, ui.live.state, trips) {
-        if (selected == Screen.TRIP_MAP && ui.live.state == TripState.IDLE) {
+    LaunchedEffect(selected, ui.live.state, ui.live.uid, ui.waitingForMovement, trips) {
+        if (selected == Screen.TRIP_MAP && ui.live.uid.isNotBlank()) liveMapTripUid = ui.live.uid
+        if (selected == Screen.TRIP_MAP && ui.live.state == TripState.IDLE && !ui.waitingForMovement) {
             selectedTripId = trips.firstOrNull { it.uid == liveMapTripUid }?.id
             selected = if (selectedTripId == null) Screen.TRIPS else Screen.TRIP_DETAILS
         }

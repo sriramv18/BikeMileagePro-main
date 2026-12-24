@@ -34,20 +34,20 @@ internal class SustainedGpsCondition(private val maxGapMillis: Long) {
     }
 }
 
-data class RideStop(val distanceKm: Double, val seconds: Long, val latitude: Double, val longitude: Double)
+data class RideStop(val distanceKm: Double, val seconds: Long, val latitude: Double, val longitude: Double, val movingMs: Long? = null)
 
 internal fun encodeRideStops(stops: List<RideStop>): String = stops.joinToString(";") {
-    "${it.distanceKm},${it.seconds},${it.latitude},${it.longitude}"
+    "${it.distanceKm},${it.seconds},${it.latitude},${it.longitude}" + (it.movingMs?.let { ms -> ",$ms" } ?: "")
 }
 
 internal fun decodeRideStops(encoded: String): List<RideStop> = encoded.split(';').mapNotNull { row ->
     val fields = row.split(',')
-    if (fields.size != 4) return@mapNotNull null
+    if (fields.size !in 4..5) return@mapNotNull null
     val distance = fields[0].toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: return@mapNotNull null
     val seconds = fields[1].toLongOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
     val latitude = fields[2].toDoubleOrNull()?.takeIf { it in -90.0..90.0 } ?: return@mapNotNull null
     val longitude = fields[3].toDoubleOrNull()?.takeIf { it in -180.0..180.0 } ?: return@mapNotNull null
-    RideStop(distance, seconds, latitude, longitude)
+    RideStop(distance, seconds, latitude, longitude, fields.getOrNull(4)?.toLongOrNull()?.takeIf { it >= 0 })
 }
 
 internal data class IdleBreakdown(val totalSeconds: Long, val otherSeconds: Long)
@@ -61,3 +61,10 @@ internal fun idleBreakdown(totalSeconds: Long?, stops: List<RideStop>): IdleBrea
 internal fun shouldAutoStopRide(enabled: Boolean, remainingMs: Long?, stationaryMs: Long,
     thresholdMs: Long, armed: Boolean): Boolean =
     enabled && remainingMs == 0L && stationaryMs >= thresholdMs && armed
+
+internal fun legAverage(km: Double, previous: RideStop?, endMovingMs: Long?): Double? {
+    val start = if (previous == null) 0L else previous.movingMs ?: return null
+    val duration = (endMovingMs ?: return null) - start
+    if (duration <= 0 || km <= 0) return null
+    return (km * 3_600_000.0 / duration).takeIf { it in 0.0..252.0 }
+}
