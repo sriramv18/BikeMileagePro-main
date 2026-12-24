@@ -1,6 +1,9 @@
 package com.sriram.bikemileagepro
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -40,6 +43,14 @@ internal fun TripsScreen(
     val ui = env.ui
     val live = ui.live
     val context = env.context
+    val scope = rememberCoroutineScope()
+    val exportLog = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching { GpsLog.export(context, uri) }.isSuccess }
+            android.widget.Toast.makeText(context, if (saved) "GPS log saved" else "GPS export failed",
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     val onlineMaps = remember(context) {
         context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean(ONLINE_TRIP_MAP, true)
     }
@@ -109,7 +120,7 @@ internal fun TripsScreen(
             if (live.state == TripState.IDLE) {
                 if (ui.waitingForMovement) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        CardLabel(if (ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Waiting for movement · starts at $GPS_START_SPEED_KMH km/h")
+                        CardLabel(if (ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Waiting for a GPS fix")
                         TextButton(onClick = env.actions::disableGpsDetection) { Text("Turn off detection") }
                     }
                 } else {
@@ -147,6 +158,7 @@ internal fun TripsScreen(
         }
         item {
             Column {
+                TextButton(onClick = { exportLog.launch("ride-gps.csv") }) { Text("Export GPS diagnostics (CSV)") }
                 Text("Trip history", color = White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 ScreenSegments(listOf("All trips", "Today", "This month", "Custom"), historyFilter, { it }) { historyFilter = it }
                 if (historyFilter == "Custom") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -391,7 +403,7 @@ internal fun LiveTripMapScreen(env: Env) {
                     Button(onClick = env.actions::stopTrip, modifier = Modifier.weight(1f)) { Text("Stop & save") }
                 }
             } else if (env.ui.waitingForMovement) {
-                CardLabel(if (env.ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Trip ended · Waiting for movement")
+                CardLabel(if (env.ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Waiting for a GPS fix")
                 TextButton(onClick = env.actions::disableGpsDetection) { Text("Turn off detection") }
             } else CardLabel("Trip ended")
         }
