@@ -15,7 +15,7 @@ data class FuelInterval(
     val kmPerL: Double get() = km / litres
 }
 
-data class ChartBucket(val label: String, val value: Double)
+data class ChartBucket(val label: String, val value: Double, val detail: String? = null)
 
 enum class Period(val label: String) { DAY("Day"), MONTH("Month"), YEAR("Year") }
 

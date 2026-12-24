@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.YearMonth
 
-private enum class MileageChartSource(val label: String) { TRIPS("Per trip"), FILLS("Per fill-up") }
+private enum class MileageChartSource(val label: String) { TRIPS("Per trip"), PERIOD("By period"), FILLS("Per fill-up") }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -50,12 +50,22 @@ internal fun DashboardScreen(
     val today = LocalDate.now().toString()
     val month = YearMonth.now()
     val lastMonth = month.minusMonths(1)
-    val travelBuckets = remember(trips, tripMileage, period) {
-        tripTrend(trips, tripMileage, period)
+    val perTrip = metric == ChartMetric.MILEAGE && source == MileageChartSource.TRIPS
+    val recent = remember(trips, tripMileage) { recentMileageTrips(trips, tripMileage) }
+    val travelBuckets = remember(recent, tripMileage) {
+        recent.map { ride ->
+            val mileage = requireNotNull(tripMileage[ride.id])
+            ChartBucket("#${ride.id}", mileage.kmPerL,
+                "${ride.date} · ${fmt(ride.distanceKm, 2)} km · ${mileage.source}")
+        }
     }
-    val buckets = remember(metric, period, source, intervals, travelBuckets, trips, fuels) {
+    val buckets = remember(metric, period, source, intervals, travelBuckets, tripMileage, trips, fuels) {
         when (metric) {
-            ChartMetric.MILEAGE -> if (source == MileageChartSource.TRIPS) travelBuckets else MileageCalc.mileageBuckets(intervals, period)
+            ChartMetric.MILEAGE -> when (source) {
+                MileageChartSource.TRIPS -> travelBuckets
+                MileageChartSource.PERIOD -> tripTrend(trips, tripMileage, period)
+                MileageChartSource.FILLS -> MileageCalc.mileageBuckets(intervals, period)
+            }
             ChartMetric.DISTANCE -> MileageCalc.distanceBuckets(trips, period)
             ChartMetric.SPEND -> MileageCalc.spendBuckets(fuels, period)
             ChartMetric.TRIPS -> MileageCalc.tripBuckets(trips, period)
@@ -109,7 +119,7 @@ internal fun DashboardScreen(
             ScreenMetric(if (estimated) "Est. trip avg" else "Avg trip", if (average <= 0) "—" else fmt(average), Modifier.weight(1f), "km/L", compact = true)
         }
         val monthly = tripTrend(trips.filter { it.date.startsWith(month.toString()) }, tripMileage, Period.DAY)
-        AnalyticsPanel(if (estimated) "Trip mileage · includes estimates" else "Trip mileage · this month",
+        AnalyticsPanel(if (estimated) "Daily average · includes estimates" else "Daily average · this month",
             monthly, ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             DashboardAction("Trips", Icons.Default.Route, onTrips, Modifier.weight(1f))
@@ -136,7 +146,10 @@ internal fun DashboardScreen(
                 )
             }
         }
-        Row(
+        if (metric == ChartMetric.MILEAGE) {
+            ScreenSegments(MileageChartSource.entries, source, { it.label }) { source = it }
+        }
+        if (!perTrip) Row(
             Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(12.dp)).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -161,10 +174,16 @@ internal fun DashboardScreen(
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Icon(icon, contentDescription = null, tint = accent)
-                    Text("${metric.label} by ${period.label.lowercase()}", Modifier.weight(1f),
+                    Text(if (perTrip) "Mileage per trip" else "${metric.label} by ${period.label.lowercase()}", Modifier.weight(1f),
                         color = White, fontWeight = FontWeight.Bold)
                 }
-                if (metric == ChartMetric.MILEAGE && source == MileageChartSource.TRIPS && estimated) CardLabel("Includes estimates. Add measured fuel to a ride for actual mileage.")
+                if (perTrip) {
+                    if (recent.isNotEmpty()) CardLabel("Latest eligible rides · Tap a point for trip details")
+                    if (recent.any { tripMileage[it.id]?.source != "Actual" })
+                        CardLabel("Estimated rides can share the same km/L. Enter measured fuel for actual mileage.")
+                    if (trips.size > tripMileage.size) CardLabel("Rides without verified distance or a mileage value are excluded.")
+                } else if (metric == ChartMetric.MILEAGE && source == MileageChartSource.PERIOD && estimated)
+                    CardLabel("Weighted averages include estimates.")
                 if (metric == ChartMetric.TRIPS) CardLabel("Counts completed rides for this vehicle.")
                 if (buckets.isEmpty()) {
                     CardLabel(when (metric) {
@@ -174,7 +193,8 @@ internal fun DashboardScreen(
                     })
                 } else {
                     val total = if (metric == ChartMetric.MILEAGE) buckets.last().value else buckets.sumOf { it.value }
-                    CardLabel(if (metric == ChartMetric.MILEAGE) "Latest period" else "Total")
+                    CardLabel(if (perTrip) "Latest eligible trip #${recent.last().id} · ${tripMileage[recent.last().id]?.source}"
+                        else if (metric == ChartMetric.MILEAGE) "Latest period" else "Total")
                     Text(metric.chartValue(total), color = White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (metric == ChartMetric.TRIPS) {
@@ -198,9 +218,7 @@ internal fun DashboardScreen(
                     }
                     DashboardChart(buckets, metric, display, accent)
                 }
-                if (metric == ChartMetric.MILEAGE) {
-                    ScreenSegments(MileageChartSource.entries, source, { it.label }) { source = it }
-                }
+
             }
         }
     }
@@ -230,7 +248,7 @@ internal fun RideAnalyticsScreen(fuels: List<FuelRecord>, trips: List<TripRecord
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenSegments(Period.entries, period, { it.label }) { period = it }
-        AnalyticsPanel(if (rates.values.any { it != null && it.source != "Actual" }) "Trip mileage · includes estimates" else "Trip mileage", tripTrend(trips, rates, period), ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
+        AnalyticsPanel(if (rates.values.any { it != null && it.source != "Actual" }) "Period average · includes estimates" else "Period average", tripTrend(trips, rates, period), ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
         AnalyticsPanel("Mileage trend · full tank", mileage, ChartMetric.MILEAGE, ChartDisplay.LINE, Teal)
         AnalyticsPanel("Distance travelled", distance, ChartMetric.DISTANCE, ChartDisplay.BAR, Teal)
         AnalyticsPanel("Fuel expenditure", spend, ChartMetric.SPEND, ChartDisplay.BAR, SpendAccent)

@@ -157,5 +157,6 @@ internal fun DashboardChart(
             }
         }
         CardLabel("${labels[selected]} · ${metric.chartValue(buckets[selected].value)}")
+        buckets[selected].detail?.let { CardLabel(it) }
     }
 }

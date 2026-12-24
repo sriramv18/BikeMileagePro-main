@@ -14,8 +14,8 @@ android {
         targetSdk = 35
 
         manifestPlaceholders["appLabel"] = "MotorPulse"
-        versionCode = System.getenv("MOTORPULSE_CODE")?.toInt() ?: 48
-        versionName = "1.1.29"
+        versionCode = System.getenv("MOTORPULSE_CODE")?.toInt() ?: 49
+        versionName = "1.1.30"
     }
 
     // A CI preview has a temporary certificate and cannot update the signed testing app.
