@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: SecurityException) {
             Toast.makeText(this, "Check the app’s location permissions.", Toast.LENGTH_LONG).show()
         } catch (_: IllegalStateException) {
-            Toast.makeText(this, "Open Bike Mileage Pro to control the ride.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open MotorPulse to control the ride.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -379,7 +379,7 @@ private fun MileageApp(env: Env) {
     }
 
     val details = remember(version, vehicle.id) { vehicleDetails(env.context, vehicle.id) }
-    val trips = remember(version, vehicle.id) { db.trips(vehicle.id) }
+    val trips = remember(version, vehicle.id) { db.trips(vehicle.id, -1, true) }
     LaunchedEffect(selected, ui.live.state, ui.live.uid, ui.waitingForMovement, trips) {
         if (selected == Screen.TRIP_MAP && ui.live.uid.isNotBlank()) liveMapTripUid = ui.live.uid
         if (selected == Screen.TRIP_MAP && ui.live.state == TripState.IDLE && !ui.waitingForMovement) {
@@ -390,8 +390,20 @@ private fun MileageApp(env: Env) {
     val fuels = remember(version, vehicle.id) { db.fuels(vehicle.id) }
     val intervals = remember(fuels) { MileageCalc.intervals(fuels) }
     val overall = remember(intervals, trips) { MileageCalc.overall(intervals, trips) }
-    val tripMileage = remember(trips) {
-        trips.associate { it.id to MileageCalc.tripMileage(it) }
+    val tank = remember(version, vehicle.id) {
+        projectTank(db.tankProfile(vehicle.id), db.tankAdjustments(vehicle.id), trips, fuels, intervals)
+    }
+    val tripMileage = tank.mileage
+    var panel by rememberSaveable { mutableStateOf("") }
+    val openTank: (String) -> Unit = { panel = it }
+    if (panel.isNotEmpty()) key(vehicle.id, panel) {
+        if (panel == "history") TankHistory(tank, dismiss = { panel = "" }, refill = {
+            panel = ""
+            savedFuelVehicle = null
+            selected = Screen.ADD_FUEL
+        }, adjust = { panel = "adjust" })
+        else TankEditor(appEnv, vehicle.id, tank, details, panel == "adjust", ui.live.vehicleId == vehicle.id &&
+            ui.live.state != TripState.IDLE) { panel = "" }
     }
     val closeScreen = {
         selected = when (selected) {
@@ -440,12 +452,12 @@ private fun MileageApp(env: Env) {
                     Screen.HOME -> DashboardScreen(
                         env.context, fuels, trips, intervals, tripMileage,
                         activeTrip = ui.live.takeIf { it.state != TripState.IDLE && it.vehicleId == vehicle.id },
-                        vehicleName = vehicle.name, onTrips = { selected = Screen.TRIPS },
+                        tank = tank, onTank = openTank, vehicleName = vehicle.name, onTrips = { selected = Screen.TRIPS },
                         onFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }, onVehicle = { selected = Screen.VEHICLE }, onAnalytics = { selected = Screen.ANALYTICS }
                     )
-                    Screen.ANALYTICS -> RideAnalyticsScreen(fuels, trips, intervals)
+                    Screen.ANALYTICS -> RideAnalyticsScreen(fuels, trips, intervals, tripMileage)
                     Screen.VEHICLE -> VehicleScreen(
-                        appEnv, vehicles, vehicle, details, overall, fuels, onSelect = { vehicleId = it }
+                        appEnv, vehicles, vehicle, details, overall, fuels, tank.profile, openTank, onSelect = { vehicleId = it }
                     )
                     Screen.TRIPS -> TripsScreen(
                         appEnv, vehicle, trips, tripMileage, tripListState,
@@ -453,13 +465,13 @@ private fun MileageApp(env: Env) {
                         onOpenMap = { liveMapTripUid = ui.live.uid; selected = Screen.TRIP_MAP }
                     )
                     Screen.TRIP_DETAILS -> {
-                        val trip = trips.firstOrNull { it.id == selectedTripId }
+                        val trip = remember(vehicle.id, selectedTripId, version) { selectedTripId?.let { db.tripDetails(vehicle.id, it) } }
                         if (trip != null) TripDetailsScreen(appEnv, trip, tripMileage[trip.id], onDeleted = closeScreen)
                         else EmptyState("Trip unavailable", "Go back to your saved trips.")
                     }
                     Screen.TRIP_MAP -> LiveTripMapScreen(appEnv)
-                    Screen.FUEL -> FuelScreen(appEnv, fuels, intervals, overall, saved = savedFuelVehicle == vehicle.id)
-                    Screen.ADD_FUEL -> AddFuelScreen(appEnv, vehicle, fuels, overall) {
+                    Screen.FUEL -> FuelScreen(appEnv, fuels, intervals, overall, tank, openTank, saved = savedFuelVehicle == vehicle.id)
+                    Screen.ADD_FUEL -> AddFuelScreen(appEnv, vehicle, fuels, overall, tank.profile) {
                         savedFuelVehicle = vehicle.id
                         selected = Screen.FUEL
                     }
@@ -519,7 +531,7 @@ private fun DashboardHeader(
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Default.TwoWheeler, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
-            Text("Bike Mileage Pro", Modifier.weight(1f), color = White, fontSize = 20.sp,
+            Text("MotorPulse", Modifier.weight(1f), color = White, fontSize = 20.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             HeaderIcon(onClick = onSettings) { Icon(Icons.Default.SettingsIcon, contentDescription = "Settings") }
         }
@@ -638,7 +650,7 @@ private fun LocationDialog(env: Env) {
         text = {
             Text(
                 if (!ui.hasLocationPermission)
-                    "Bike Mileage Pro needs location permission to record trip distance, speed and the start/end points. " +
+                    "MotorPulse needs location permission to record trip distance, speed and the start/end points. " +
                         "If the permission prompt does not appear, open the app settings and allow Location."
                 else
                     "Location (GPS) is switched off on this phone. Turn it on in the system settings, then come back to the app.",

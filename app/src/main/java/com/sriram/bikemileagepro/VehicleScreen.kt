@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun VehicleScreen(
     env: Env, vehicles: List<Vehicle>, selected: Vehicle, details: VehicleDetails, overall: Double,
-    fuels: List<FuelRecord>, onSelect: (Long) -> Unit
+    fuels: List<FuelRecord>, profile: TankProfile?, onTank: (String) -> Unit, onSelect: (Long) -> Unit
 ) {
     var showAdd by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -34,7 +34,7 @@ internal fun VehicleScreen(
     var reg by remember(selected.id) { mutableStateOf(selected.reg) }
     var variant by remember(selected.id) { mutableStateOf(selected.variant) }
     var odo by remember(selected.id) { mutableStateOf(selected.odometer) }
-    var tank by remember(selected.id) { mutableStateOf(details.tankLitres?.toString().orEmpty()) }
+    var tank by remember(selected.id, details.tankLitres) { mutableStateOf(details.tankLitres?.toString().orEmpty()) }
     var nextService by remember(selected.id) { mutableStateOf(details.nextServiceKm?.toString().orEmpty()) }
     var savedNote by remember(selected.id) { mutableStateOf<String?>(null) }
     var error by remember(selected.id) { mutableStateOf<String?>(null) }
@@ -74,6 +74,11 @@ internal fun VehicleScreen(
             }
         }
         item { BikePhotoCard(selected.name, onEnterModel = { showEdit = true }) }
+        item {
+            OutlinedButton(onClick = { onTank("setup") }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (profile == null) "Set up virtual fuel tank" else "Edit virtual fuel tank")
+            }
+        }
         if (showEdit) item {
             ScreenCard {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -82,13 +87,13 @@ internal fun VehicleScreen(
                     DarkField("Registration number", reg, { reg = it })
                     DarkField("Variant / colour", variant, { variant = it })
                     DarkField("Current odometer (km)", odo, { odo = it }, KeyboardType.Decimal)
-                    DarkField("Tank capacity (L, optional)", tank, { tank = it }, KeyboardType.Decimal)
+                    if (profile == null) DarkField("Tank capacity (L, optional)", tank, { tank = it }, KeyboardType.Decimal)
                     DarkField("Next service odometer (km, optional)", nextService, { nextService = it }, KeyboardType.Decimal)
                     savedNote?.let { Text(it, color = Green, fontSize = 12.sp) }
                     error?.let { Text(it, color = Red, fontSize = 12.sp) }
                     Button(
                         onClick = {
-                            val tankSize = positiveNumber(tank)?.takeIf { it > 0 }
+                            val tankSize = profile?.capacity ?: positiveNumber(tank)?.takeIf { it > 0 }
                             val serviceKm = positiveNumber(nextService)
                             if ((tank.isNotBlank() && tankSize == null) || (nextService.isNotBlank() && serviceKm == null)) {
                                 error = "Enter a valid tank capacity or service odometer."
@@ -136,6 +141,7 @@ internal fun VehicleScreen(
             showAdd = false
             env.bump()
             onSelect(id)
+            onTank("setup")
         }
     )
 

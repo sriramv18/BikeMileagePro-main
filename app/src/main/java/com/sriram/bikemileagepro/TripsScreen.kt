@@ -182,7 +182,9 @@ internal fun TripsScreen(
             val m = tripMileage[trip.id]
             Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().clickable { onOpenTrip(trip.id) }.padding(12.dp)) {
-                val previewRoute = remember(trip.route) { RouteCodec.decode(trip.route) }
+                val previewRoute by produceState<List<Pair<Double, Double>>>(emptyList(), trip.id) {
+                    value = withContext(Dispatchers.IO) { RouteCodec.decode(env.db.tripDetails(vehicle.id, trip.id)?.route.orEmpty()) }
+                }
                 if (previewRoute.any { it.first.isFinite() && it.second.isFinite() }) RouteMap(previewRoute, height = 100.dp)
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(42.dp).clip(CircleShape).background(Panel), contentAlignment = Alignment.Center) {
@@ -340,10 +342,11 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
                     Text(
                         "Mileage: " + fmt(mileage.kmPerL, 2) + " km/L (" + mileage.source + ")", color = Green, fontWeight = FontWeight.Bold
                     )
-                    Text("Fuel used on this trip: ${fmt(trip.fuelUsedLitres ?: 0.0, 2)} L", color = Muted, fontSize = 12.sp)
+                    val fuelLabel = if (trip.fuelUsedLitres == null) "Estimated fuel" else "Recorded fuel"
+                    Text("$fuelLabel: ${fmt(trip.fuelUsedLitres ?: (trip.distanceKm / mileage.kmPerL), 3)} L", color = Muted, fontSize = 12.sp)
                 } else {
                     val reason = if (trip.quality != "COMPLETE") "GPS distance is unverified. Trip mileage is unavailable."
-                        else "Enter the litres consumed on this ride to calculate trip mileage."
+                        else "Set up the virtual tank or enter the litres consumed on this ride."
                     Text(reason, color = Muted, fontSize = 12.sp)
                 }
                 DarkField("Actual fuel used on this trip (litres, optional)", fuelText, { fuelText = it }, KeyboardType.Decimal)

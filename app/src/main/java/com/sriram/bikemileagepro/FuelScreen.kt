@@ -29,7 +29,7 @@ import java.time.format.ResolverStyle
 import java.util.Locale
 
 @Composable
-internal fun FuelScreen(env: Env, fuels: List<FuelRecord>, intervals: List<FuelInterval>, overall: Double, saved: Boolean) {
+internal fun FuelScreen(env: Env, fuels: List<FuelRecord>, intervals: List<FuelInterval>, overall: Double, tank: TankState, onTank: (String) -> Unit, saved: Boolean) {
     val mileageByFuel = remember(intervals) { MileageCalc.mileageByFuelId(intervals) }
     val latest = intervals.lastOrNull()
     val previous = intervals.getOrNull(intervals.lastIndex - 1)
@@ -39,6 +39,11 @@ internal fun FuelScreen(env: Env, fuels: List<FuelRecord>, intervals: List<FuelI
         fuels.filter { it.date.startsWith(month.minusMonths(1).toString()) }.sumOf { it.amount }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            OutlinedButton(onClick = { onTank(if (tank.profile == null) "setup" else "history") }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (tank.profile == null) "Set up virtual tank" else "Fuel history · ${fmt(tank.remaining, 2)} L estimated")
+            }
+        }
         if (saved) item { Text("Fuel log saved", color = Green, fontWeight = FontWeight.SemiBold) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -96,24 +101,24 @@ private enum class FuelField(val title: String, val unit: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, overall: Double, onSaved: () -> Unit) {
+internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, overall: Double, profile: TankProfile?, onSaved: () -> Unit) {
     val dateFormat = remember { DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm", Locale.US).withResolverStyle(ResolverStyle.STRICT) }
     var date by rememberSaveable(vehicle.id) { mutableStateOf(LocalDateTime.now().format(dateFormat)) }
     var odo by rememberSaveable(vehicle.id) { mutableStateOf("") }
     var litres by rememberSaveable(vehicle.id) { mutableStateOf("") }
     var amount by rememberSaveable(vehicle.id) { mutableStateOf("") }
-    var price by rememberSaveable(vehicle.id) { mutableStateOf("") }
+    var price by rememberSaveable(vehicle.id) { mutableStateOf(profile?.price?.toString().orEmpty()) }
     var fullTank by rememberSaveable(vehicle.id) { mutableStateOf(true) }
     var active by rememberSaveable(vehicle.id) { mutableStateOf(FuelField.ODOMETER) }
     var error by remember(vehicle.id) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val previousOdo = fuels.lastOrNull()?.odometerKm
+
 
     val distance = decimal(odo)
-    val paid = decimal(amount)
+    val paid = decimal(amount) ?: if (amount.isBlank()) decimal(litres)?.let { l -> decimal(price)?.times(l) } else null
     val receiptLitres = MileageCalc.litresFromReceipt(paid, decimal(price))
     val used = if (litres.isBlank()) receiptLitres else decimal(litres)
-    val preview = if (distance != null && used != null && (previousOdo == null || distance > previousOdo)) {
+    val preview = if (distance != null && used != null) {
         MileageCalc.previewNewEntry(fuels, distance, used, fullTank)
     } else null
     val values = mapOf(FuelField.ODOMETER to odo, FuelField.AMOUNT to amount, FuelField.PRICE to price, FuelField.LITRES to litres)
@@ -224,11 +229,15 @@ internal fun AddFuelScreen(env: Env, vehicle: Vehicle, fuels: List<FuelRecord>, 
             Button(
                 onClick = {
                     if (distance == null || used == null || paid == null) {
-                        error = "Enter odometer, amount and either litres or price per litre."
+                        error = "Enter odometer and two of amount, litres and price per litre."
                     } else if (runCatching { LocalDateTime.parse(date.trim(), dateFormat) }.isFailure) {
                         error = "Enter a valid date and time as yyyy-MM-dd HH:mm."
                     } else {
-                        val problem = env.db.validateFuelEntry(vehicle.id, used, paid, distance)
+                        val problem = when {
+                            LocalDateTime.parse(date.trim(), dateFormat).isAfter(LocalDateTime.now()) -> "Refill time cannot be in the future."
+                            profile != null && used > profile.capacity -> "Refill exceeds the tank capacity."
+                            else -> env.db.validateFuelEntry(vehicle.id, used, paid, distance, date.trim())
+                        }
                         if (problem != null) error = problem
                         else if (env.db.saveFuel(vehicle.id, date.trim(), used, paid, distance, fullTank) <= 0L) {
                             error = "Fuel log could not be saved. Try again."

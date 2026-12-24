@@ -1,8 +1,8 @@
-name: GPS recovery test build
+name: MotorPulse preview
 on:
   workflow_dispatch:
   push:
-    branches: ['fix/core-gps-engine-v1.1.21', 'feature/ride-map-leg-speed', 'fix/apk-update-1.1.24']
+    branches: ['feature/motorpulse-virtual-tank', 'fix/core-gps-engine-v1.1.21', 'feature/ride-map-leg-speed', 'fix/apk-update-1.1.24']
 
 permissions:
   contents: read
@@ -39,9 +39,9 @@ jobs:
           metadata="$("$build_tools/aapt" dump badging "$apk")"
           [[ "$metadata" == "package: name='com.sriram.bikemileagepro.preview' "* ]]
           mkdir -p verified
-          cp "$apk" verified/BikeMileagePro-1.1.24-preview.apk
+          cp "$apk" verified/MotorPulse-1.1.27-preview.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: BikeMileagePro-1.1.24-gps-preview
+          name: MotorPulse-1.1.27-gps-preview
           path: verified/*.apk
           if-no-files-found: error
