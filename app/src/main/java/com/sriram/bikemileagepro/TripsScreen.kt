@@ -542,14 +542,23 @@ private fun TripDistributionCard(context: Context, trips: List<TripRecord>) {
 @Composable
 private fun TripLogDownload(context: Context, trip: TripRecord) {
     val scope = rememberCoroutineScope()
-    var available by remember(trip.uid) { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(trip.uid) {
+    var available by remember(trip.id, trip.uid) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(trip.id, trip.uid) {
         available = withContext(Dispatchers.IO) { GpsLog.available(context, trip.uid) }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { GpsLog.export(context, trip.uid, uri) }.isSuccess
+                runCatching {
+                    if (GpsLog.available(context, trip.uid)) {
+                        GpsLog.export(context, trip.uid, uri)
+                    } else {
+                        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                            SavedTripCsv.write(it, trip.route, trip.distanceKm, trip.durationMinutes,
+                                trip.totalMs, trip.unknownMs, trip.stops.size, trip.quality)
+                        }
+                    }
+                }.isSuccess
             }
             android.widget.Toast.makeText(context,
                 if (ok) "GPS log saved" else "Could not save GPS log. Try another folder.",
@@ -561,7 +570,14 @@ private fun TripLogDownload(context: Context, trip: TripRecord) {
             onClick = { save.launch("BikeMileagePro-trip-${trip.id}-GPS.csv") },
             modifier = Modifier.fillMaxWidth()
         ) { Text("Download GPS log (CSV)") }
-        false -> CardLabel("No GPS log available for this trip")
+        false -> {
+            OutlinedButton(
+                onClick = { save.launch("BikeMileagePro-trip-${trip.id}-saved.csv") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Download saved trip (CSV)") }
+            CardLabel(if (trip.route.isBlank()) "Trip summary only. No route points saved."
+                else "Saved points only. GPS rejection reasons are unavailable.")
+        }
         null -> Unit
     }
 }
