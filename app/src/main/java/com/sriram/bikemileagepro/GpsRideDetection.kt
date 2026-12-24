@@ -68,3 +68,25 @@ internal fun legAverage(km: Double, previous: RideStop?, endMovingMs: Long?): Do
     if (duration <= 0 || km <= 0) return null
     return (km * 3_600_000.0 / duration).takeIf { it in 0.0..252.0 }
 }
+
+/** Group before filtering. Keep the first anchor so a chain of stops cannot drift across town. */
+internal fun displayStops(raw: List<RideStop>): List<RideStop> {
+    val groups = mutableListOf<RideStop>()
+    for (stop in raw) {
+        val anchor = groups.lastOrNull()
+        if (anchor != null && stop.distanceKm - anchor.distanceKm in 0.0..0.030000001 &&
+            nearbyStop(anchor, stop)) {
+            groups[groups.lastIndex] = anchor.copy(seconds = anchor.seconds + stop.seconds)
+        } else {
+            groups.add(stop)
+        }
+    }
+    return groups.filter { it.seconds >= 15L }
+}
+
+private fun nearbyStop(a: RideStop, b: RideStop): Boolean {
+    val lat = Math.sin(Math.toRadians(b.latitude - a.latitude) / 2)
+    val lon = Math.sin(Math.toRadians(b.longitude - a.longitude) / 2)
+    val h = lat * lat + Math.cos(Math.toRadians(a.latitude)) * Math.cos(Math.toRadians(b.latitude)) * lon * lon
+    return 12_742_000.0 * Math.asin(Math.sqrt(h.coerceIn(0.0, 1.0))) <= 30.0
+}

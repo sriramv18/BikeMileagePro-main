@@ -152,7 +152,6 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private var armedVehicleId: Long?
         get() = enabledGpsVehicle(this)
         set(value) { gpsPrefs.edit().putLong("vehicle_id", value ?: -1L).apply() }
-    private var departure = DepartureWindow()
     private val departureFixes = mutableListOf<Location>()
     private val stationary = SustainedGpsCondition(10_000L)
     // Temporary diagnostic build: retain idle detection but require manual trip stop.
@@ -197,16 +196,24 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 handler.removeCallbacks(expirePreview)
                 handler.postDelayed(expirePreview, freshness)
             }
+            if (fix.accuracy > 20f) {
+                resetMovement()
+                return
+            }
             departureFixes.add(fix)
-            if (departureFixes.size > DepartureWindow.SIZE) departureFixes.removeAt(0)
-            if (departureFixes.size < DepartureWindow.SIZE) return
-            val first = departureFixes.first()
-            val duration = (fix.elapsedRealtimeNanos - first.elapsedRealtimeNanos) / 1_000_000L
-            val steps = departureFixes.zipWithNext { a, b -> a.distanceTo(b).toDouble() }.toDoubleArray()
-            val moving = departureFixes.count { isGpsDepartureSpeed((it.validSpeed() ?: 0.0) * 3.6) }
-            if (!departure.confirmed(duration, first.distanceTo(fix).toDouble(),
-                    departureFixes.maxOf { it.accuracy.toDouble() }, steps, moving)) return
-            val openingRoute = departureFixes.toList()
+            while (fix.elapsedRealtimeNanos - departureFixes.first().elapsedRealtimeNanos >
+                DepartureWindow.BUFFER_MS * 1_000_000L) departureFixes.removeAt(0)
+            if (departureFixes.size < 5) return
+            val samples = Array(departureFixes.size) { i ->
+                val point = departureFixes[i]
+                val step = if (i == 0) 0.0 else departureFixes[i - 1].distanceTo(point).toDouble()
+                DepartureWindow.Sample(point.elapsedRealtimeNanos / 1_000_000L,
+                    point.accuracy.toDouble(), point.validSpeed()?.times(3.6) ?: Double.NaN,
+                    step, point.distanceTo(fix).toDouble())
+            }
+            val start = DepartureWindow.start(samples)
+            if (start < 0) return
+            val openingRoute = departureFixes.drop(start)
             stopWaiting()
             startRide(vehicleId, alreadyForeground = true, openingRoute = openingRoute)
         }
@@ -219,7 +226,6 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     }
 
     private fun resetMovement() {
-        departure = DepartureWindow()
         departureFixes.clear()
     }
 

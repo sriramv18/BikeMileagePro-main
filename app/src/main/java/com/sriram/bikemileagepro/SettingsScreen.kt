@@ -150,6 +150,8 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
             @Suppress("DEPRECATION")
             val version = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
             ScreenCard { SettingsRow("Version", version) }
+            Spacer(Modifier.height(8.dp))
+            CardLabel("© 2026 Bike Mileage Pro. All rights reserved.")
         }
     }
 }

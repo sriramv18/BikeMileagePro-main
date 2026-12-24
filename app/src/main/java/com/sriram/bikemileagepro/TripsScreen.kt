@@ -62,6 +62,7 @@ internal fun TripsScreen(
         "This month" -> trip.date.startsWith(java.time.YearMonth.from(today).toString())
         else -> true
     } }
+    val visibleStops = remember(live.stops) { displayStops(live.stops) }
     val route = liveRoute(env)
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -155,8 +156,8 @@ internal fun TripsScreen(
                 }
             }
         }
-        if (live.state != TripState.IDLE && live.stops.isNotEmpty()) item {
-            RideTimeline(live.stops, live.distanceKm, movingMs = live.movingMs, endName = "Current position")
+        if (live.state != TripState.IDLE && visibleStops.isNotEmpty()) item {
+            RideTimeline(visibleStops, live.distanceKm, movingMs = live.movingMs, endName = "Current position")
         }
         item {
             Column {
@@ -227,14 +228,15 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
     var fuelText by remember(trip.id) { mutableStateOf(trip.fuelUsedLitres?.let { fmt(it, 2) } ?: "") }
     var fuelError by remember(trip.id) { mutableStateOf<String?>(null) }
     var confirmDelete by remember(trip.id) { mutableStateOf(false) }
+    val visibleStops = remember(trip.stops) { displayStops(trip.stops) }
     val route = remember(trip.id, trip.route) { RouteCodec.decode(trip.route) }
     val onlineMaps = rememberOnlineMaps(env)
     var selectedStop by remember(trip.id) { mutableStateOf<Int?>(null) }
-    var stopNames by remember(trip.id, trip.stops) { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var stopNames by remember(trip.id, visibleStops) { mutableStateOf<Map<Int, String>>(emptyMap()) }
 
-    LaunchedEffect(trip.id, trip.stops) {
+    LaunchedEffect(trip.id, visibleStops) {
         val cache = env.context.getSharedPreferences("trip_address_cache", Context.MODE_PRIVATE)
-        for ((index, stop) in trip.stops.withIndex()) {
+        for ((index, stop) in visibleStops.withIndex()) {
             val key = "${stop.latitude},${stop.longitude}"
             val name = withContext(Dispatchers.IO) {
                 cache.getString(key, null) ?: GeoNames.reverse(
@@ -267,7 +269,7 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
     FullMapPanel(
         route, onlineMaps, live = false,
         controls = { TripLogDownload(env.context, trip) },
-        stops = trip.stops, selectedStop = selectedStop,
+        stops = visibleStops, selectedStop = selectedStop,
         summary = {
             ScreenMetric("Distance", fmt(trip.distanceKm, 2), Modifier.weight(1f), "km", compact = true)
             ScreenMetric("Total", formatDuration(trip.totalMs.takeIf { it > 0 } ?: durationSeconds * 1000), Modifier.weight(1f), compact = true)
@@ -294,8 +296,8 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
         } else CardLabel("Legacy trip · GPS quality unverified")
         Text("From: " + startPlace.ifBlank { "Start marker" }, color = White)
         Text("To: " + endPlace.ifBlank { "End marker" }, color = White)
-        val idle = idleBreakdown(trip.idleSeconds, trip.stops)
-        RideTimeline(trip.stops, trip.distanceKm, stopNames, movingMs = trip.movingMs, otherIdleSeconds = idle.otherSeconds,
+        val idle = idleBreakdown(trip.idleSeconds ?: trip.stops.sumOf { it.seconds }, visibleStops)
+        RideTimeline(visibleStops, trip.distanceKm, stopNames, movingMs = trip.movingMs, otherIdleSeconds = idle.otherSeconds,
             startName = startPlace.ifBlank { "Start" }, endName = endPlace.ifBlank { "End" },
             onStopSelected = { selectedStop = if (selectedStop == it) null else it }
         )
@@ -389,8 +391,9 @@ private fun rememberOnlineMaps(env: Env): Boolean = remember(env.context) {
 @Composable
 internal fun LiveTripMapScreen(env: Env) {
     val live = env.ui.live
+    val visibleStops = remember(live.stops) { displayStops(live.stops) }
     FullMapPanel(
-        liveRoute(env), rememberOnlineMaps(env), live = true,
+        liveRoute(env), rememberOnlineMaps(env), live = true, stops = visibleStops,
         summary = {
             ScreenMetric("Distance", fmt(live.distanceKm, 2), Modifier.weight(1f), "km", compact = true)
             ScreenMetric("Time", formatDuration(env.ui.elapsedMs), Modifier.weight(1f), compact = true)
@@ -413,7 +416,7 @@ internal fun LiveTripMapScreen(env: Env) {
     ) {
         CardLabel("Max speed ${fmt(live.maxSpeed, 0)} km/h")
         live.idleMillis?.let { CardLabel("Idle ${idleLabel(it / 1000)}") }
-        RideTimeline(live.stops, live.distanceKm, movingMs = live.movingMs, endName = "Current position")
+        RideTimeline(visibleStops, live.distanceKm, movingMs = live.movingMs, endName = "Current position")
         elevationLabel(live.ascentMeters, live.descentMeters)?.let { CardLabel(it) }
 
 
@@ -446,7 +449,7 @@ private fun RideTimeline(
             LegCard("$from → $endName", lastLegKm, null, legAverage(lastLegKm, stops.lastOrNull(), movingMs))
         }
         if (otherIdleSeconds > 0L) {
-            RideTimelineRow("Other idle · No saved stop location", idleLabel(otherIdleSeconds))
+            RideTimelineRow("Other idle · Includes short stops", idleLabel(otherIdleSeconds))
         }
     }
 }
