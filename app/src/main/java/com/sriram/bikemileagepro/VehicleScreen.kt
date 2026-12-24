@@ -13,6 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.Garage
 import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -224,19 +227,28 @@ private fun AddVehicleDialog(
     }
 }
 
-private fun inferKind(name: String) = if (Regex("kia|sonet|car\\b|suv|hyundai|maruti|toyota|nexon|city\\b", RegexOption.IGNORE_CASE).containsMatchIn(name)) "Car" else "Motorcycle"
+internal fun inferKind(name: String) = if (Regex("truck|lorry|tractor", RegexOption.IGNORE_CASE).containsMatchIn(name)) "Truck" else if (Regex("bus|coach", RegexOption.IGNORE_CASE).containsMatchIn(name)) "Bus" else if (Regex("kia|sonet|car\\b|suv|hyundai|maruti|toyota|nexon|city\\b", RegexOption.IGNORE_CASE).containsMatchIn(name)) "Car" else "Motorcycle"
 
+private fun garageIcon(kind: String) = when (kind) {
+    "Motorcycle" -> Icons.Default.TwoWheeler
+    "Car" -> Icons.Default.DirectionsCar
+    "Truck" -> Icons.Default.LocalShipping
+    "Bus" -> Icons.Default.DirectionsBus
+    else -> Icons.Default.Garage
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KindPicker(current: String, select: (String) -> Unit) {
     Text("Vehicle type", fontWeight = FontWeight.SemiBold)
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        listOf("Motorcycle", "Car").forEach { label ->
+    FlowRow(maxItemsInEachRow = 2, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Motorcycle", "Car", "Truck", "Bus", "Other").forEach { label ->
             val chosen = label == current
             Surface(onClick = { select(label) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(if (chosen) 2.dp else 1.dp, if (chosen) Teal else CardBorder),
                 color = if (chosen) Teal.copy(alpha = .12f) else Panel) {
                 Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(if (label == "Car") Icons.Default.DirectionsCar else Icons.Default.TwoWheeler,
+                    Icon(garageIcon(label),
                         null, Modifier.size(36.dp), tint = if (chosen) Teal else Muted)
                     Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -322,7 +334,7 @@ private fun VehicleArt(vehicle: Vehicle, kind: String, prefs: android.content.Sh
             else Box(Modifier.fillMaxWidth().height(130.dp).background(Brush.linearGradient(
                 listOf(if (paint == Color.White || paint == Color(0xFFFDFDFD)) Color.DarkGray else Color.LightGray,
                     if (paint == Color(0xFF222831)) Color.White else Color.Gray))), contentAlignment = Alignment.Center) {
-                Icon(if (kind == "Car") Icons.Default.DirectionsCar else Icons.Default.TwoWheeler,
+                Icon(garageIcon(kind),
                     kind, Modifier.size(114.dp), tint = paint)
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {

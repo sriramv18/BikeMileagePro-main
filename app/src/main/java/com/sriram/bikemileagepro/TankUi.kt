@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,7 +85,87 @@ private fun FuelGlass(fraction: Float, low: Boolean) {
 }
 
 @Composable
-internal fun TankCard(tank: TankState, onFuel: () -> Unit, open: (String) -> Unit) {
+private fun Reservoir(fraction: Float) {
+    val level = fraction.coerceIn(0f, 1f)
+    val fill by animateFloatAsState(level, label = "Reservoir level")
+    val dark = darkAppearance
+    val liquid = when {
+        level <= .10f -> Color(0xFFFF4036)
+        level <= .30f -> Color(0xFFFFB11B)
+        else -> Color(0xFF04C977)
+    }
+    Box(Modifier.fillMaxWidth().aspectRatio(1.65f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            scale(size.width / 330f, size.height / 200f, pivot = Offset.Zero) {
+                val metal = listOf(Color(0xFF293942), Color.White, Color(0xFF697A83),
+                    Color(0xFF202F36), Color(0xFFE4F4F6), Color(0xFF50646A))
+                val chrome = Brush.linearGradient(metal, Offset(25f, 45f), Offset(280f, 188f))
+                val body = Path().apply {
+                    moveTo(12f, 84f)
+                    cubicTo(12f, 62f, 60f, 55f, 117f, 35f)
+                    lineTo(266f, 35f)
+                    cubicTo(277f, 35f, 318f, 67f, 318f, 83f)
+                    lineTo(318f, 160f)
+                    cubicTo(318f, 181f, 308f, 190f, 289f, 190f)
+                    lineTo(40f, 190f)
+                    cubicTo(20f, 190f, 12f, 180f, 12f, 160f)
+                    close()
+                }
+                drawOval(Color.Black.copy(alpha = .17f), Offset(15f, 182f), Size(300f, 17f))
+                rotate(-18f, Offset(74f, 39f)) {
+                    drawRect(Brush.horizontalGradient(metal, 51f, 97f), Offset(51f, 29f), Size(46f, 23f))
+                    drawRoundRect(Brush.horizontalGradient(metal, 40f, 108f), Offset(40f, 14f), Size(68f, 21f), CornerRadius(5f))
+                    repeat(21) { i -> drawLine(Color.Black.copy(alpha = .38f), Offset(44f+i*3,18f), Offset(44f+i*3,32f), 1f) }
+                    drawOval(chrome, Offset(40f, 9f), Size(68f, 10f))
+                }
+                clipPath(body) {
+                    drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha=.4f),
+                        if (dark) Color(0xFF192630) else Color(0xFFCEE6E3), Color(0x88567D86))))
+                    val y = 190f - fill * 155f
+                    if (fill > 0f) {
+                        val wave = if (fill < .05f || fill > .95f) 0f else 9f
+                        val surface = Path().apply {
+                            moveTo(0f,y)
+                            cubicTo(60f,y+wave,110f,y-wave,164f,y)
+                            cubicTo(210f,y+wave,265f,y-wave,330f,y)
+                            lineTo(330f,205f); lineTo(0f,205f); close()
+                        }
+                        drawPath(surface, Brush.verticalGradient(listOf(liquid,lerp(liquid,Color.Black,.44f),liquid),y,200f))
+                        drawPath(surface, Color.White.copy(alpha=.82f), style=Stroke(2f))
+                        repeat(12) { i ->
+                            drawCircle(Color.White.copy(alpha=.42f), 1f+i%3,
+                                Offset(35f+(i*47)%215, y+8f+(190f-y)*((i*19)%80)/100f), style=Stroke(1f))
+                        }
+                    }
+                    val pipe = Path().apply {
+                        moveTo(267f,44f); cubicTo(244f,51f,246f,71f,246f,95f); lineTo(246f,184f)
+                    }
+                    drawPath(pipe, Brush.horizontalGradient(metal,241f,253f), style=Stroke(9f))
+                    drawRect(chrome, Offset(238f,164f),Size(16f,21f))
+                    val braces = Path().apply {
+                        moveTo(54f,70f); lineTo(235f,173f)
+                        moveTo(53f,174f); lineTo(236f,67f)
+                    }
+                    drawPath(braces, Color.Black.copy(alpha=.28f), style=Stroke(9f,cap=StrokeCap.Round))
+                    drawPath(braces, Color.White.copy(alpha=.45f), style=Stroke(3f,cap=StrokeCap.Round))
+                    repeat(6) { i ->
+                        val h = 77f+i*19f
+                        drawLine(if (dark || h > y) Color.White else Color.DarkGray, Offset(274f,h),Offset(288f,h),2f)
+                    }
+                    drawPath(body,Color.White.copy(alpha=.34f),style=Stroke(22f))
+                }
+                drawPath(body,chrome,style=Stroke(7f))
+                drawPath(body,Color.White.copy(alpha=.65f),style=Stroke(1.4f))
+            }
+        }
+        Text("${(fill*100).roundToInt()}%", Modifier.offset(y = 7.dp)
+            .background(Color(0xED102029), RoundedCornerShape(9.dp)).padding(horizontal=9.dp,vertical=3.dp),
+            color=Color.White, fontWeight=FontWeight.Bold, fontSize=16.sp)
+    }
+}
+
+@Composable
+internal fun TankCard(tank: TankState, motorcycle: Boolean, onFuel: () -> Unit, open: (String) -> Unit) {
     val p = tank.profile ?: return
     val gradient = if (darkAppearance) listOf(Color(0xFF09444A), Color(0xFF082332))
         else listOf(Color(0xFFC6F8E6), Color(0xFFEBFFF7))
@@ -95,7 +177,10 @@ internal fun TankCard(tank: TankState, onFuel: () -> Unit, open: (String) -> Uni
                     Text("${fmt(tank.range, 0)} km", color = TripAccent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     Text("${fmt(tank.remaining, 2)} L of ${fmt(p.capacity, 1)} L", color = White, fontSize = 14.sp)
                 }
-                Box(Modifier.weight(1.18f).clickable { open("history") }) { FuelGlass((tank.remaining / p.capacity).toFloat(), tank.low) }
+                Box(Modifier.weight(1.18f).clickable { open("history") }) {
+                    val fraction = (tank.remaining / p.capacity).toFloat()
+                    if (motorcycle) FuelGlass(fraction, tank.low) else Reservoir(fraction)
+                }
             }
             if (tank.uncertain) Text("Check fuel level. Route gaps or a balance limit affected this estimate.", color = Orange, fontSize = 12.sp)
             if (tank.low) Text("Low fuel · Check the vehicle gauge", color = Red, fontWeight = FontWeight.Bold)

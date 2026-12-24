@@ -483,7 +483,7 @@ private fun MileageApp(env: Env) {
                     Screen.HOME -> DashboardScreen(
                         env.context, fuels, trips, intervals, tripMileage,
                         activeTrip = ui.live.takeIf { it.state != TripState.IDLE && it.vehicleId == vehicle.id },
-                        tank = tank, onTank = openTank, vehicleName = vehicle.name, onTrips = { selected = Screen.TRIPS },
+                        tank = tank, onTank = openTank, vehicle = vehicle, onTrips = { selected = Screen.TRIPS },
                         onFuel = { savedFuelVehicle = null; selected = Screen.ADD_FUEL }, onRide = { id -> rideFromHome = true; selectedTripId = id; selected = Screen.TRIP_DETAILS }, onAnalytics = { selected = Screen.ANALYTICS }
                     )
                     Screen.ANALYTICS -> RideAnalyticsScreen(fuels, trips, intervals, tank)
