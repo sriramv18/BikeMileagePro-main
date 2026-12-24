@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -61,6 +62,7 @@ internal fun TripsScreen(
         "This month" -> trip.date.startsWith(java.time.YearMonth.from(today).toString())
         else -> true
     } }
+    val visibleStops = remember(live.stops) { displayStops(live.stops) }
     val route = liveRoute(env)
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -83,7 +85,16 @@ internal fun TripsScreen(
                         if (live.state == TripState.RUNNING) StatusChip("Live", Teal)
                         if (live.state == TripState.PAUSED) StatusChip("Paused", Orange)
                     }
-                    if (route.isNotEmpty()) TripMap(route, onlineMaps, live = true, height = 180.dp)
+                    if (route.isNotEmpty() || ui.waitingForMovement || live.state != TripState.IDLE) {
+                        Box(Modifier.fillMaxWidth()) {
+                            TripMap(route, onlineMaps, live = true, height = 190.dp)
+                            if (live.state == TripState.RUNNING) SpeedBadge(
+                                live.speedKmh.takeUnless { ui.gpsSignalMissing }, "Now",
+                                Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                        }
+                        if (ui.waitingForMovement && route.isNotEmpty())
+                            TextButton(onClick = onOpenMap) { Text("Open full map") }
+                    }
                     else Box(Modifier.fillMaxWidth().heightIn(min = 105.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Default.Route, contentDescription = null, tint = Teal, modifier = Modifier.size(30.dp))
@@ -132,7 +143,7 @@ internal fun TripsScreen(
                     onClick = { env.actions.stopTrip() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = AccentInk)
-                ) { Text("Stop trip") }
+                ) { Text(stopLabel(live)) }
             }
         }
         if (live.state == TripState.RUNNING) item {
@@ -145,8 +156,8 @@ internal fun TripsScreen(
                 }
             }
         }
-        if (live.state != TripState.IDLE && live.stops.isNotEmpty()) item {
-            RideTimeline(live.stops, live.distanceKm)
+        if (live.state != TripState.IDLE && visibleStops.isNotEmpty()) item {
+            RideTimeline(visibleStops, live.distanceKm, movingMs = live.movingMs, endName = "Current position")
         }
         item {
             Column {
@@ -217,14 +228,15 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
     var fuelText by remember(trip.id) { mutableStateOf(trip.fuelUsedLitres?.let { fmt(it, 2) } ?: "") }
     var fuelError by remember(trip.id) { mutableStateOf<String?>(null) }
     var confirmDelete by remember(trip.id) { mutableStateOf(false) }
+    val visibleStops = remember(trip.stops) { displayStops(trip.stops) }
     val route = remember(trip.id, trip.route) { RouteCodec.decode(trip.route) }
     val onlineMaps = rememberOnlineMaps(env)
     var selectedStop by remember(trip.id) { mutableStateOf<Int?>(null) }
-    var stopNames by remember(trip.id, trip.stops) { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var stopNames by remember(trip.id, visibleStops) { mutableStateOf<Map<Int, String>>(emptyMap()) }
 
-    LaunchedEffect(trip.id, trip.stops) {
+    LaunchedEffect(trip.id, visibleStops) {
         val cache = env.context.getSharedPreferences("trip_address_cache", Context.MODE_PRIVATE)
-        for ((index, stop) in trip.stops.withIndex()) {
+        for ((index, stop) in visibleStops.withIndex()) {
             val key = "${stop.latitude},${stop.longitude}"
             val name = withContext(Dispatchers.IO) {
                 cache.getString(key, null) ?: GeoNames.reverse(
@@ -254,90 +266,103 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
     val durationSeconds = trip.activeSeconds ?: trip.durationMinutes * 60L
     val avgSpeed = if (trip.totalMs > 0) trip.distanceKm * 3600000 / trip.totalMs else if (durationSeconds > 0) trip.distanceKm * 3600 / durationSeconds else 0.0
 
-    FullMapPanel(
-        route, onlineMaps, live = false,
-        controls = { TripLogDownload(env.context, trip) },
-        stops = trip.stops, selectedStop = selectedStop,
-        summary = {
-            ScreenMetric("Distance", fmt(trip.distanceKm, 2), Modifier.weight(1f), "km", compact = true)
-            ScreenMetric("Total", formatDuration(trip.totalMs.takeIf { it > 0 } ?: durationSeconds * 1000), Modifier.weight(1f), compact = true)
-            ScreenMetric("Mileage", mileage?.let { fmt(it.kmPerL) } ?: "—", Modifier.weight(1f), "km/L", compact = true)
-        }
-    ) {
-        CardLabel(trip.date)
-        CardLabel("Ride type")
-        ScreenSegments(listOf("City", "Highway", "Mixed", "Unclassified"), rideCategory, { it }) { category ->
-            rideCategory = category
-            env.context.getSharedPreferences("ride_categories", Context.MODE_PRIVATE).edit().putString(trip.uid, category).apply()
-        }
-        if (trip.totalMs > 0) {
-            CardLabel("GPS ${trip.quality} · Total ${formatDuration(trip.totalMs)}")
-            CardLabel("Moving ${formatDuration(trip.movingMs)} · Paused ${formatDuration(trip.pausedMs)} · Unknown ${formatDuration(trip.unknownMs)}")
-            if (trip.movingMs > 0) CardLabel("Moving average ${fmt(trip.distanceKm * 3600000 / trip.movingMs, 1)} km/h")
-            when (trip.quality) {
-                "INVALID" -> CardLabel("Distance failed GPS validation. Check the start and end markers.")
-                "PARTIAL" -> CardLabel("Route gaps are unrecorded. Distance may be understated.")
-                else -> Unit
+    val idle = idleBreakdown(trip.idleSeconds ?: trip.stops.sumOf { it.seconds }, visibleStops)
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(trip.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        TripMap(route, onlineMaps, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.42f)
+            .clip(RoundedCornerShape(18.dp)).border(1.dp, TripEdge, RoundedCornerShape(18.dp)),
+            stops = visibleStops, selectedStop = selectedStop)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().background(CardGradient, RoundedCornerShape(14.dp))
+                .border(1.dp, TripEdge, RoundedCornerShape(14.dp)).padding(vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TripStat("Distance", fmt(trip.distanceKm, 2) + " km")
+                Box(Modifier.width(1.dp).height(32.dp).background(TripEdge))
+                TripStat("Time", formatDuration(trip.totalMs.takeIf { it > 0 } ?: durationSeconds * 1000))
+                Box(Modifier.width(1.dp).height(32.dp).background(TripEdge))
+                TripStat("Idle", if (trip.idleSeconds == null && trip.stops.isEmpty()) "—" else idleLabel(idle.totalSeconds))
             }
-        } else if (trip.quality == "INVALID") {
-            CardLabel("Legacy trip · Recorded distance is inconsistent with GPS endpoints.")
-        } else CardLabel("Legacy trip · GPS quality unverified")
-        Text("From: " + startPlace.ifBlank { "Start marker" }, color = White)
-        Text("To: " + endPlace.ifBlank { "End marker" }, color = White)
-        val idle = idleBreakdown(trip.idleSeconds, trip.stops)
-        RideTimeline(trip.stops, trip.distanceKm, stopNames, otherIdleSeconds = idle.otherSeconds,
-            startName = startPlace.ifBlank { "Start" }, endName = endPlace.ifBlank { "End" },
-            onStopSelected = { selectedStop = if (selectedStop == it) null else it }
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (trip.startLat != null && trip.startLon != null) {
-                TextButton(onClick = { env.actions.openMap(trip.startLat, trip.startLon, "Trip start") }) {
-                    Text("OPEN START IN MAPS", color = Teal, fontSize = 11.sp)
-                }
-            }
-            if (trip.endLat != null && trip.endLon != null) {
-                TextButton(onClick = { env.actions.openMap(trip.endLat, trip.endLon, "Trip end") }) {
-                    Text("OPEN END", color = Teal, fontSize = 11.sp)
-                }
-            }
-        }
-        Text("Average speed: " + fmt(avgSpeed, 1) + " km/h", color = White)
-        Text("Maximum speed: " + fmt(trip.maxSpeed, 1) + " km/h", color = White)
-        if (trip.idleSeconds != null || trip.stops.isNotEmpty()) {
-            val idleSeconds = idle.totalSeconds
-            val share = trip.activeSeconds?.takeIf { it > 0 }?.let { seconds ->
-                " (${(idleSeconds.toDouble() / seconds * 100).roundToInt().coerceIn(0, 100)}% of trip)"
-            }.orEmpty()
-            Text("Total idle ${idleLabel(idleSeconds)}$share", color = White)
-        }
-        elevationLabel(trip.ascentMeters, trip.descentMeters)?.let { Text(it, color = White) }
-        if (mileage != null) {
-            Text(
-                "Mileage: " + fmt(mileage.kmPerL, 2) + " km/L (" + mileage.source + ")", color = Green, fontWeight = FontWeight.Bold
+            RideTimeline(visibleStops, trip.distanceKm, stopNames, movingMs = trip.movingMs, otherIdleSeconds = idle.otherSeconds,
+                startName = startPlace.ifBlank { "Start" }, endName = endPlace.ifBlank { "End" },
+                onStopSelected = { selectedStop = if (selectedStop == it) null else it }
             )
-            Text("Fuel used on this trip: ${fmt(trip.fuelUsedLitres ?: 0.0, 2)} L", color = Muted, fontSize = 12.sp)
-        } else {
-            val reason = if (trip.quality != "COMPLETE") "GPS distance is unverified. Trip mileage is unavailable."
-                else "Enter the litres consumed on this ride to calculate trip mileage."
-            Text(reason, color = Muted, fontSize = 12.sp)
-        }
-        DarkField("Actual fuel used on this trip (litres, optional)", fuelText, { fuelText = it }, KeyboardType.Decimal)
-        fuelError?.let { Text(it, color = Red, fontSize = 11.sp) }
-        OutlinedButton(onClick = {
-            val trimmed = fuelText.trim()
-            if (trimmed.isEmpty()) {
-                env.db.updateTripFuelUsed(trip.id, null); fuelError = null; env.bump()
-            } else {
-                val v = trimmed.toDoubleOrNull()
-                if (v == null || !v.isFinite() || v <= 0.0) fuelError = "Enter litres greater than zero."
-                else { env.db.updateTripFuelUsed(trip.id, v); fuelError = null; env.bump() }
+            TripLogDownload(env.context, trip)
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (expanded) "Hide details" else "More details", color = TripAccent)
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text("SAVE FUEL USED", color = Teal) }
-        Text(
-            "Use only fuel consumed on this ride. A full-tank refill can cover several trips.",
-            color = Muted, fontSize = 10.sp
-        )
-        TextButton(onClick = { confirmDelete = true }) { Text("Delete trip", color = Red) }
+            if (expanded) {
+                CardLabel(trip.date)
+                Text("From: " + startPlace.ifBlank { "Start marker" }, color = White)
+                Text("To: " + endPlace.ifBlank { "End marker" }, color = White)
+                CardLabel("Ride type")
+                ScreenSegments(listOf("City", "Highway", "Mixed", "Unclassified"), rideCategory, { it }) { category ->
+                    rideCategory = category
+                    env.context.getSharedPreferences("ride_categories", Context.MODE_PRIVATE).edit().putString(trip.uid, category).apply()
+                }
+                if (trip.totalMs > 0) {
+                    CardLabel("GPS ${trip.quality} · Total ${formatDuration(trip.totalMs)}")
+                    CardLabel("Moving ${formatDuration(trip.movingMs)} · Paused ${formatDuration(trip.pausedMs)} · Unknown ${formatDuration(trip.unknownMs)}")
+                    if (trip.movingMs > 0) CardLabel("Moving average ${fmt(trip.distanceKm * 3600000 / trip.movingMs, 1)} km/h")
+                    when (trip.quality) {
+                        "INVALID" -> CardLabel("Distance failed GPS validation. Check the start and end markers.")
+                        "PARTIAL" -> CardLabel("Route gaps are unrecorded. Distance may be understated.")
+                        else -> Unit
+                    }
+                } else if (trip.quality == "INVALID") {
+                    CardLabel("Legacy trip · Recorded distance is inconsistent with GPS endpoints.")
+                } else CardLabel("Legacy trip · GPS quality unverified")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (trip.startLat != null && trip.startLon != null) {
+                        TextButton(onClick = { env.actions.openMap(trip.startLat, trip.startLon, "Trip start") }) {
+                            Text("OPEN START IN MAPS", color = Teal, fontSize = 11.sp)
+                        }
+                    }
+                    if (trip.endLat != null && trip.endLon != null) {
+                        TextButton(onClick = { env.actions.openMap(trip.endLat, trip.endLon, "Trip end") }) {
+                            Text("OPEN END", color = Teal, fontSize = 11.sp)
+                        }
+                    }
+                }
+                Text("Average speed: " + fmt(avgSpeed, 1) + " km/h", color = White)
+                Text("Maximum speed: " + fmt(trip.maxSpeed, 1) + " km/h", color = White)
+                if (trip.idleSeconds != null || trip.stops.isNotEmpty()) {
+                    val idleSeconds = idle.totalSeconds
+                    val share = trip.activeSeconds?.takeIf { it > 0 }?.let { seconds ->
+                        " (${(idleSeconds.toDouble() / seconds * 100).roundToInt().coerceIn(0, 100)}% of trip)"
+                    }.orEmpty()
+                    Text("Total idle ${idleLabel(idleSeconds)}$share", color = White)
+                }
+                elevationLabel(trip.ascentMeters, trip.descentMeters)?.let { Text(it, color = White) }
+                if (mileage != null) {
+                    Text(
+                        "Mileage: " + fmt(mileage.kmPerL, 2) + " km/L (" + mileage.source + ")", color = Green, fontWeight = FontWeight.Bold
+                    )
+                    Text("Fuel used on this trip: ${fmt(trip.fuelUsedLitres ?: 0.0, 2)} L", color = Muted, fontSize = 12.sp)
+                } else {
+                    val reason = if (trip.quality != "COMPLETE") "GPS distance is unverified. Trip mileage is unavailable."
+                        else "Enter the litres consumed on this ride to calculate trip mileage."
+                    Text(reason, color = Muted, fontSize = 12.sp)
+                }
+                DarkField("Actual fuel used on this trip (litres, optional)", fuelText, { fuelText = it }, KeyboardType.Decimal)
+                fuelError?.let { Text(it, color = Red, fontSize = 11.sp) }
+                OutlinedButton(onClick = {
+                    val trimmed = fuelText.trim()
+                    if (trimmed.isEmpty()) {
+                        env.db.updateTripFuelUsed(trip.id, null); fuelError = null; env.bump()
+                    } else {
+                        val v = trimmed.toDoubleOrNull()
+                        if (v == null || !v.isFinite() || v <= 0.0) fuelError = "Enter litres greater than zero."
+                        else { env.db.updateTripFuelUsed(trip.id, v); fuelError = null; env.bump() }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("SAVE FUEL USED", color = Teal) }
+                Text(
+                    "Use only fuel consumed on this ride. A full-tank refill can cover several trips.",
+                    color = Muted, fontSize = 10.sp
+                )
+                TextButton(onClick = { confirmDelete = true }) { Text("Delete trip", color = Red) }
+            }
+        }
     }
 
     if (confirmDelete) AlertDialog(
@@ -367,7 +392,8 @@ private fun liveRoute(env: Env): List<Pair<Double, Double>> {
             route = withContext(Dispatchers.IO) { env.db.activePoints(live.uid) }
         }
     }
-    return route
+    val preview by RideTrackingService.waitingPosition.collectAsState()
+    return if (live.state == TripState.IDLE && env.ui.waitingForMovement) listOfNotNull(preview) else route
 }
 
 @Composable
@@ -378,8 +404,9 @@ private fun rememberOnlineMaps(env: Env): Boolean = remember(env.context) {
 @Composable
 internal fun LiveTripMapScreen(env: Env) {
     val live = env.ui.live
+    val visibleStops = remember(live.stops) { displayStops(live.stops) }
     FullMapPanel(
-        liveRoute(env), rememberOnlineMaps(env), live = true,
+        liveRoute(env), rememberOnlineMaps(env), live = true, stops = visibleStops,
         summary = {
             ScreenMetric("Distance", fmt(live.distanceKm, 2), Modifier.weight(1f), "km", compact = true)
             ScreenMetric("Time", formatDuration(env.ui.elapsedMs), Modifier.weight(1f), compact = true)
@@ -392,7 +419,7 @@ internal fun LiveTripMapScreen(env: Env) {
                         onClick = { if (live.state == TripState.PAUSED) env.actions.resumeTrip() else env.actions.pauseTrip() },
                         modifier = Modifier.weight(1f)
                     ) { Text(if (live.state == TripState.PAUSED) "Resume" else "Pause") }
-                    Button(onClick = env.actions::stopTrip, modifier = Modifier.weight(1f)) { Text("Stop & save") }
+                    Button(onClick = env.actions::stopTrip, modifier = Modifier.weight(1f)) { Text(stopLabel(live)) }
                 }
             } else if (env.ui.waitingForMovement) {
                 CardLabel(if (env.ui.gpsSignalMissing) "GPS off · Ride detection enabled" else "Ready to ride · Waiting for movement")
@@ -402,7 +429,7 @@ internal fun LiveTripMapScreen(env: Env) {
     ) {
         CardLabel("Max speed ${fmt(live.maxSpeed, 0)} km/h")
         live.idleMillis?.let { CardLabel("Idle ${idleLabel(it / 1000)}") }
-        RideTimeline(live.stops, live.distanceKm)
+        RideTimeline(visibleStops, live.distanceKm, movingMs = live.movingMs, endName = "Current position")
         elevationLabel(live.ascentMeters, live.descentMeters)?.let { CardLabel(it) }
 
 
@@ -412,29 +439,33 @@ internal fun LiveTripMapScreen(env: Env) {
 @Composable
 private fun RideTimeline(
     stops: List<RideStop>, totalKm: Double, stopNames: Map<Int, String> = emptyMap(),
+    movingMs: Long,
     startName: String = "Start", endName: String = "End", otherIdleSeconds: Long = 0L, onStopSelected: ((Int) -> Unit)? = null
 ) {
-    if (stops.isEmpty() && otherIdleSeconds == 0L) return
+    if (stops.isEmpty() && otherIdleSeconds == 0L && totalKm <= 0.0) return
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        CardLabel("Trip timeline")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Trip timeline", Modifier.weight(1f), color = White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Avg moving speed", color = Muted, fontSize = 12.sp)
+        }
         stops.forEachIndexed { index, stop ->
             val previousKm = stops.getOrNull(index - 1)?.distanceKm ?: 0.0
             val from = if (index == 0) startName else stopNames[index - 1] ?: "Stop $index"
             val place = stopNames[index]
             val stopNumber = index + 1
             val destination = place ?: "Stop $stopNumber"
-            RideTimelineRow("$from → $destination", "${fmt((stop.distanceKm - previousKm).coerceAtLeast(0.0), 2)} km")
-            val label = if (place != null) "Stop $stopNumber · $place" else "Stop $stopNumber · Map marker"
-            RideTimelineRow(label, "Idle ${idleLabel(stop.seconds)}",
-                onClick = onStopSelected?.let { select -> { select(index) } })
+            val km = (stop.distanceKm - previousKm).coerceAtLeast(0.0)
+            LegCard(stopNumber, "$from → $destination", km, stop.seconds,
+                legAverage(km, stops.getOrNull(index - 1), stop.movingMs),
+                onStopSelected?.let { select -> { select(index) } })
         }
-        val lastLegKm = stops.lastOrNull()?.let { totalKm - it.distanceKm } ?: 0.0
+        val lastLegKm = totalKm - (stops.lastOrNull()?.distanceKm ?: 0.0)
         if (lastLegKm >= 0.01) {
-            val from = stopNames[stops.lastIndex] ?: "Stop ${stops.size}"
-            RideTimelineRow("$from → $endName", "${fmt(lastLegKm, 2)} km")
+            val from = if (stops.isEmpty()) startName else stopNames[stops.lastIndex] ?: "Stop ${stops.size}"
+            LegCard(stops.size + 1, "$from → $endName", lastLegKm, null, legAverage(lastLegKm, stops.lastOrNull(), movingMs))
         }
         if (otherIdleSeconds > 0L) {
-            RideTimelineRow("Other idle · No saved stop location", idleLabel(otherIdleSeconds))
+            RideTimelineRow("Other idle · Includes short stops", idleLabel(otherIdleSeconds))
         }
     }
 }
@@ -568,16 +599,76 @@ private fun TripLogDownload(context: Context, trip: TripRecord) {
     when (available) {
         true -> OutlinedButton(
             onClick = { save.launch("BikeMileagePro-trip-${trip.id}-GPS.csv") },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Download GPS log (CSV)") }
+            modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, TripAccent),
+            shape = RoundedCornerShape(12.dp)
+        ) { Text("↓  Download GPS log (CSV)", color = TripAccent) }
         false -> {
             OutlinedButton(
                 onClick = { save.launch("BikeMileagePro-trip-${trip.id}-saved.csv") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Download saved trip (CSV)") }
+                modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, TripAccent),
+                shape = RoundedCornerShape(12.dp)
+            ) { Text("↓  Download saved trip (CSV)", color = TripAccent) }
             CardLabel(if (trip.route.isBlank()) "Trip summary only. No route points saved."
                 else "Saved points only. GPS rejection reasons are unavailable.")
         }
         null -> Unit
     }
 }
+
+internal val TripAccent: Color get() = if (darkAppearance) Color(0xFF20E6D5) else Color(0xFF006A55)
+private val TripEdge: Color get() = TripAccent.copy(alpha = if (darkAppearance) 0.40f else 0.22f)
+
+@Composable
+private fun RowScope.TripStat(label: String, value: String) {
+    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+        Text(label, color = Muted, fontSize = 12.sp)
+        Text(value, color = White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+    }
+}
+
+@Composable
+private fun LegCard(number: Int, label: String, km: Double, idle: Long?, average: Double?, select: (() -> Unit)? = null) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(CardGradient).border(1.dp, TripEdge, shape)
+        .then(if (select == null) Modifier else Modifier.clickable(onClick = select))
+        .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(24.dp, 30.dp), contentAlignment = Alignment.TopCenter) {
+            val tint = TripAccent
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                val radius = size.width / 2
+                drawCircle(tint, radius, androidx.compose.ui.geometry.Offset(radius, radius))
+                drawPath(androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0.12f * size.width, radius * 1.6f)
+                    lineTo(radius, size.height)
+                    lineTo(0.88f * size.width, radius * 1.6f)
+                    close()
+                }, tint)
+            }
+            Text(number.toString(), Modifier.padding(top = 4.dp), color = Ink,
+                fontSize = if (number < 100) 11.sp else 9.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(label, color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp)
+            Text(fmt(km, 2) + " km" + (idle?.let { "  ·  Idle " + idleLabel(it) } ?: ""),
+                color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        SpeedBadge(average, "Avg")
+    }
+}
+
+@Composable
+private fun SpeedBadge(speed: Double?, label: String, modifier: Modifier = Modifier) {
+    val diameter = if (label == "Avg") 42.dp else 56.dp
+    Column(modifier.sizeIn(minWidth = diameter, minHeight = diameter)
+        .background(Color(0xFF006B58), CircleShape).padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        if (label != "Avg") Text(label, color = Color.White, fontSize = 10.sp, lineHeight = 11.sp)
+        Text(speed?.let { fmt(it, 0) } ?: "—", color = Color.White, fontSize = 16.sp,
+            lineHeight = 18.sp, fontWeight = FontWeight.Bold)
+        Text("km/h", color = Color.White, fontSize = 9.sp, lineHeight = 11.sp)
+    }
+}
+
+private fun stopLabel(trip: ActiveTrip): String =
+    if (TripMinimum.reached(trip.distanceKm, trip.movingMs)) "Stop & save" else "Stop & discard"

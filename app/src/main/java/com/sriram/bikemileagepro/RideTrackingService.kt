@@ -74,6 +74,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             context.getSharedPreferences(GPS_DETECTION_PREFS, MODE_PRIVATE)
                 .getLong("vehicle_id", -1L).takeIf { it >= 0L }
         private const val GPS_IDLE_GAP_MS = COVERAGE_LIMIT_MS
+        private val preview = kotlinx.coroutines.flow.MutableStateFlow<Pair<Double, Double>?>(null)
+        val waitingPosition: kotlinx.coroutines.flow.StateFlow<Pair<Double, Double>?> = preview
         var waitingVehicleId: Long? = null
             private set
         var gpsStopRemainingMs: Long? = null
@@ -150,7 +152,6 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private var armedVehicleId: Long?
         get() = enabledGpsVehicle(this)
         set(value) { gpsPrefs.edit().putLong("vehicle_id", value ?: -1L).apply() }
-    private var departure = DepartureWindow()
     private val departureFixes = mutableListOf<Location>()
     private val stationary = SustainedGpsCondition(10_000L)
     // Temporary diagnostic build: retain idle detection but require manual trip stop.
@@ -169,6 +170,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         refreshNotification(store.load())
         ping()
     }
+    private val expirePreview = Runnable { preview.value = null }
     private val waitingListener = object : LocationListener {
         override fun onLocationChanged(fix: Location) {
             val vehicleId = waitingVehicleId ?: return
@@ -187,16 +189,31 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 }
             }
             trace(if (prior == null) "first" else "waiting_for_motion", fix)
+            // Display only. Never write a preview point to the active trip.
+            val freshness = 15_000L - (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000L
+            if (freshness > 0) {
+                preview.value = fix.latitude to fix.longitude
+                handler.removeCallbacks(expirePreview)
+                handler.postDelayed(expirePreview, freshness)
+            }
+            if (fix.accuracy > 20f) {
+                resetMovement()
+                return
+            }
             departureFixes.add(fix)
-            if (departureFixes.size > DepartureWindow.SIZE) departureFixes.removeAt(0)
-            if (departureFixes.size < DepartureWindow.SIZE) return
-            val first = departureFixes.first()
-            val duration = (fix.elapsedRealtimeNanos - first.elapsedRealtimeNanos) / 1_000_000L
-            val steps = departureFixes.zipWithNext { a, b -> a.distanceTo(b).toDouble() }.toDoubleArray()
-            val moving = departureFixes.count { isGpsDepartureSpeed((it.validSpeed() ?: 0.0) * 3.6) }
-            if (!departure.confirmed(duration, first.distanceTo(fix).toDouble(),
-                    departureFixes.maxOf { it.accuracy.toDouble() }, steps, moving)) return
-            val openingRoute = departureFixes.toList()
+            while (fix.elapsedRealtimeNanos - departureFixes.first().elapsedRealtimeNanos >
+                DepartureWindow.BUFFER_MS * 1_000_000L) departureFixes.removeAt(0)
+            if (departureFixes.size < 5) return
+            val samples = Array(departureFixes.size) { i ->
+                val point = departureFixes[i]
+                val step = if (i == 0) 0.0 else departureFixes[i - 1].distanceTo(point).toDouble()
+                DepartureWindow.Sample(point.elapsedRealtimeNanos / 1_000_000L,
+                    point.accuracy.toDouble(), point.validSpeed()?.times(3.6) ?: Double.NaN,
+                    step, point.distanceTo(fix).toDouble())
+            }
+            val start = DepartureWindow.start(samples)
+            if (start < 0) return
+            val openingRoute = departureFixes.drop(start)
             stopWaiting()
             startRide(vehicleId, alreadyForeground = true, openingRoute = openingRoute)
         }
@@ -209,7 +226,6 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     }
 
     private fun resetMovement() {
-        departure = DepartureWindow()
         departureFixes.clear()
     }
 
@@ -243,6 +259,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
 
     private fun stopWaiting() {
         if (waitingVehicleId == null) return
+        handler.removeCallbacks(expirePreview)
+        preview.value = null
         waitingVehicleId = null
         gpsSignalMissing = false
         resetMovement()
@@ -288,7 +306,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val seconds = minOf(stationaryMillis / 1000L, remainingSeconds)
         if (seconds < 5L) return trip
         val updated = trip.copy(stops = trip.stops + RideStop(
-            trip.distanceKm, seconds, anchor.latitude, anchor.longitude
+            trip.distanceKm, seconds, anchor.latitude, anchor.longitude, trip.movingMs
         ))
         store.save(updated)
         return updated
@@ -765,7 +783,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val unknown = (elapsedMillis - trip.movingMs - (trip.idleMillis ?: 0)).coerceAtLeast(0)
         val minutes = Math.round((elapsedMillis + paused) / 60000.0).toInt()
         var saved = false
-        if (trip.distanceKm > 0.0 || trip.startLat != null) {
+        val eligible = TripMinimum.reached(trip.distanceKm, trip.movingMs)
+        if (eligible) {
             val points = db.activePoints(trip.uid)
             val startLat = trip.startLat ?: points.firstOrNull()?.first
             val startLon = trip.startLon ?: points.firstOrNull()?.second
@@ -789,12 +808,13 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             )
         }
         trace(if (saved) "trip_saved" else "trip_unsaved", km = trip.distanceKm, unknown = unknown)
-        if (!saved && trip.startLat == null && trip.distanceKm <= 0.0) GpsLog.delete(this, trip.uid)
+        if (!eligible) GpsLog.delete(this, trip.uid)
         logUid = ""
-        // Only clear the active trip after the row is written (the unique uid makes a replay harmless).
+        // Clear the session after saving or deliberately discarding a short ride.
         store.clear()
         db.clearActivePoints()
         val result = when {
+            !eligible -> "Trip discarded. Saving requires ${TripMinimum.METRES} m and ${TripMinimum.MOVING_SECONDS} seconds of movement."
             saved && loss != null -> "${loss.message}. Trip saved (${fmt(trip.distanceKm, 2)} km)."
             saved -> "Trip saved (${fmt(trip.distanceKm, 2)} km)."
             loss != null -> "${loss.message}. Trip ended."
@@ -805,7 +825,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 .putExtra(EXTRA_SAVED, saved).putExtra(EXTRA_DISTANCE, trip.distanceKm)
                 .putExtra(EXTRA_RESULT_MESSAGE, result)
         )
-        if (loss != null || saved) showTripResult(if (saved) "Ride saved" else "Ride ended", result)
+        if (!eligible || loss != null || saved) showTripResult(if (saved) "Ride saved" else "Ride ended", result)
         stopForegroundAndSelf()
     }
 

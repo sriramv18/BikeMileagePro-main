@@ -13,11 +13,19 @@ android {
         minSdk = 26
         targetSdk = 35
 
-        versionCode = 41
-        versionName = "1.1.22"
+        manifestPlaceholders["appLabel"] = "Bike Mileage Pro"
+        versionCode = 43
+        versionName = "1.1.24"
     }
 
-    if (System.getenv("BIKE_MILEAGE_TEST_APK") == "true") {
+    // A CI preview has a temporary certificate and cannot update the signed testing app.
+    if (System.getenv("BIKE_MILEAGE_PREVIEW") == "true") {
+        buildTypes.getByName("debug").apply {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            manifestPlaceholders["appLabel"] = "Bike Mileage Pro Preview"
+        }
+    } else if (System.getenv("BIKE_MILEAGE_TEST_APK") == "true") {
         buildTypes.getByName("debug").apply {
             applicationIdSuffix = ".testing"
         }
