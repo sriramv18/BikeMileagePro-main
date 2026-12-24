@@ -150,9 +150,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     private var armedVehicleId: Long?
         get() = enabledGpsVehicle(this)
         set(value) { gpsPrefs.edit().putLong("vehicle_id", value ?: -1L).apply() }
-    private val movement = SustainedGpsCondition(6_000L)
+    private var departure = DepartureWindow()
     private val departureFixes = mutableListOf<Location>()
-    private var lastStationaryFix: Location? = null
     private val stationary = SustainedGpsCondition(10_000L)
     // Temporary diagnostic build: retain idle detection but require manual trip stop.
     private val idleAutoStopEnabled = false
@@ -170,61 +169,36 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         refreshNotification(store.load())
         ping()
     }
-    // Diagnostic only: start on the first fresh accurate GPS fix, even at zero speed.
-    private val bypassDepartureValidation = true
     private val waitingListener = object : LocationListener {
         override fun onLocationChanged(fix: Location) {
             val vehicleId = waitingVehicleId ?: return
             if (!usable(fix, armedAtNanos)) return
-            if (bypassDepartureValidation) {
-                trace("first", fix)
-                stopWaiting()
-                startRide(vehicleId, alreadyForeground = true, openingRoute = listOf(fix))
-                return
-            }
-            val priorFix = departureFixes.lastOrNull() ?: lastStationaryFix
-            val dtMs = priorFix?.let { (fix.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1_000_000L }
-            if (dtMs != null && dtMs <= 0L) return
-            val displacement = priorFix?.distanceTo(fix) ?: 0f
-            val inferredSpeed = if (dtMs != null && dtMs in 1L..6_000L &&
-                displacement >= maxOf(8f, (fix.accuracy + (priorFix?.accuracy ?: 0f)) / 2f))
-                displacement * 3600.0 / dtMs else null
-            val speedKmh = if (fix.hasSpeed()) fix.speed * 3.6 else inferredSpeed
-            if (speedKmh == null) {
-                if (priorFix == null || (dtMs ?: 0L) > 6_000L) {
-                    resetMovement()
-                    lastStationaryFix = fix
-                }
-                return
-            }
-            if (!isGpsDepartureSpeed(speedKmh)) {
-                resetMovement()
-                lastStationaryFix = fix
-                return
-            }
-            val elapsed = movement.update(fix.elapsedRealtimeNanos / 1_000_000L, true)
-            if (elapsed == 0L) {
-                departureFixes.clear()
-                lastStationaryFix?.takeIf {
-                    fix.elapsedRealtimeNanos - it.elapsedRealtimeNanos in 1L..6_000_000_000L &&
-                        it.distanceTo(fix) <= 45f
-                }?.let(departureFixes::add)
-            }
-            departureFixes.lastOrNull()?.let { prior ->
+            val prior = departureFixes.lastOrNull()
+            if (prior != null) {
                 val dt = (fix.elapsedRealtimeNanos - prior.elapsedRealtimeNanos) / 1_000_000L
-                if (fixStep(dt, prior.distanceTo(fix).toDouble(), speedKmh / 3.6) == FixStep.REJECT) {
-                    resetMovement()
+                if (dt <= 0L) {
+                    trace("reject_timestamp", fix, dt)
+                    return
+                }
+                if (dt > 6_000L) resetMovement()
+                else if (fixStep(dt, prior.distanceTo(fix).toDouble(), fix.validSpeed()) == FixStep.REJECT) {
+                    trace("reject_jump", fix, dt)
                     return
                 }
             }
+            trace(if (prior == null) "first" else "waiting_for_motion", fix)
             departureFixes.add(fix)
-            // Keep a bounded departure buffer even if the reported speed and position disagree.
-            if (departureFixes.size > 8) departureFixes.removeAt(0)
-            if (gpsDepartureConfirmed(elapsed, departureFixes.first().distanceTo(fix))) {
-                val openingRoute = departureFixes.toList()
-                stopWaiting()
-                startRide(vehicleId, alreadyForeground = true, openingRoute = openingRoute)
-            }
+            if (departureFixes.size > DepartureWindow.SIZE) departureFixes.removeAt(0)
+            if (departureFixes.size < DepartureWindow.SIZE) return
+            val first = departureFixes.first()
+            val duration = (fix.elapsedRealtimeNanos - first.elapsedRealtimeNanos) / 1_000_000L
+            val steps = departureFixes.zipWithNext { a, b -> a.distanceTo(b).toDouble() }.toDoubleArray()
+            val moving = departureFixes.count { isGpsDepartureSpeed((it.validSpeed() ?: 0.0) * 3.6) }
+            if (!departure.confirmed(duration, first.distanceTo(fix).toDouble(),
+                    departureFixes.maxOf { it.accuracy.toDouble() }, steps, moving)) return
+            val openingRoute = departureFixes.toList()
+            stopWaiting()
+            startRide(vehicleId, alreadyForeground = true, openingRoute = openingRoute)
         }
         override fun onProviderEnabled(provider: String) = Unit
         override fun onProviderDisabled(provider: String) {
@@ -235,9 +209,8 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
     }
 
     private fun resetMovement() {
-        movement.reset()
+        departure = DepartureWindow()
         departureFixes.clear()
-        lastStationaryFix = null
     }
 
     @Suppress("MissingPermission")
@@ -427,7 +400,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val remaining = gpsStopRemainingMs
         val text = when {
             waiting && gpsSignalMissing -> "GPS off · Ride detection enabled"
-            waiting -> "Waiting for a GPS fix"
+            waiting -> "Ready to ride · Waiting for movement"
             gpsSignalMissing -> "Waiting for a GPS fix"
             remaining != null && !paused -> "Still stopped? Keep recording or end trip"
             else -> String.format(Locale.US, "%s · %.2f km", if (paused) "Paused" else "Tracking", trip.distanceKm)
