@@ -636,13 +636,13 @@ private fun TripLogDownload(context: Context, trip: TripRecord) {
     }
     when (available) {
         true -> OutlinedButton(
-            onClick = { save.launch("BikeMileagePro-trip-${trip.id}-GPS.csv") },
+            onClick = { save.launch("MotorPulse-trip-${trip.id}-GPS.csv") },
             modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, TripAccent),
             shape = RoundedCornerShape(12.dp)
         ) { Text("↓  Download GPS log (CSV)", color = TripAccent) }
         false -> {
             OutlinedButton(
-                onClick = { save.launch("BikeMileagePro-trip-${trip.id}-saved.csv") },
+                onClick = { save.launch("MotorPulse-trip-${trip.id}-saved.csv") },
                 modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, TripAccent),
                 shape = RoundedCornerShape(12.dp)
             ) { Text("↓  Download saved trip (CSV)", color = TripAccent) }
