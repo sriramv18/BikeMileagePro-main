@@ -1,6 +1,9 @@
 package com.sriram.bikemileagepro
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -206,6 +209,9 @@ internal fun TripMap(
     var playing by remember(geometry) { mutableStateOf(false) }
     var speed by remember(geometry) { mutableIntStateOf(1) }
     var progress by remember(geometry) { mutableDoubleStateOf(0.0) }
+    val complete by remember(geometry) { derivedStateOf { progress >= 1.0 } }
+    var frameIndex by remember(view) { mutableIntStateOf(-1) }
+    var rotation by remember(view) { mutableFloatStateOf(0f) }
     var reset by remember(view) { mutableIntStateOf(0) }
     val tilt = if (tilted) 50.0 else 0.0
     val bounds = remember(geometry) {
@@ -274,7 +280,7 @@ internal fun TripMap(
         if (selected != null) { playing = false; progress = 0.0 }
     }
     var follow by remember(view) { mutableStateOf(true) }
-    LaunchedEffect(geometry, follow, style, selected, tilt, reset, active, progress >= 1.0, playing) {
+    LaunchedEffect(geometry, follow, style, selected, tilt, reset, active, complete, playing) {
         val m = map ?: return@LaunchedEffect
         if (!active) return@LaunchedEffect
         while (view.width == 0 || view.height == 0) withFrameNanos { }
@@ -286,7 +292,7 @@ internal fun TripMap(
             if (follow) m.lookAt(LatLng(geometry.lat.last(), geometry.lon.last()), tilt, 16.0)
         } else if (!playing && progress == 0.0 && stop != null) {
             m.lookAt(LatLng(stop.latitude, stop.longitude), tilt, 16.0)
-        } else if (progress == 0.0 || progress >= 1.0) {
+        } else if (!playing && (progress == 0.0 || progress >= 1.0)) {
             val pad = (minOf(view.width, view.height) * .18).toInt()
             val fit = m.getCameraForLatLngBounds(bounds, intArrayOf(pad,pad,pad,pad), 0.0, tilt)
             if (fit != null) m.moveCamera(CameraUpdateFactory.newCameraPosition(fit))
@@ -303,22 +309,37 @@ internal fun TripMap(
             return@LaunchedEffect
         }
         val zoom = (16.0 - kotlin.math.log2((track.total / 3000.0).coerceAtLeast(1.0))).coerceIn(8.0,16.0)
+        // While playing the camera follows the route. A screen-space vehicle
+        // avoids the asynchronous GeoJSON marker lagging behind the camera.
+        if (playing) s.data("cursor", null)
+        val motion = ReplayMotion(frames.size)
         var last = withFrameNanos { it }
+        var seconds = 0.0
         var trailAt = -1.0
         do {
+            if (progress >= 1.0) {
+                s.data("cursor", null)
+                s.data("trail", geometry.lines(1.0, false))
+                frameIndex = -1
+                playing = false
+                break
+            }
             val pos = geometry.position(progress)
-            if (progress >= 1.0) s.data("cursor", null)
-            else s.vehicleAt(pos[0], pos[1], geometry.heading(progress), frames.size)
-            if (progress - trailAt >= .005 || progress >= 1.0) {
-                s.data("trail", geometry.lines(progress, progress < 1.0))
+            if (progress - trailAt >= .005) {
+                s.data("trail", geometry.lines(progress, true))
                 trailAt = progress
             }
-            if (progress >= 1.0) { playing = false; break }
             m.lookAt(LatLng(pos[0],pos[1]), tilt, zoom)
-            if (!playing) break
-            delay(32)
+            if (!playing) {
+                s.vehicleAt(pos[0], pos[1], geometry.heading(progress), frames.size)
+                break
+            }
+            motion.update(geometry, progress, tilt, seconds)
+            frameIndex = motion.index()
+            rotation = motion.rotation()
             val now = withFrameNanos { it }
-            progress = (progress + (now-last).coerceIn(0L,200_000_000L)*speed / 32_000_000_000.0).coerceAtMost(1.0)
+            seconds = (now - last).coerceIn(0L, 66_666_667L) / 1_000_000_000.0
+            progress = (progress + seconds * speed / 32.0).coerceAtMost(1.0)
             last = now
         } while (true)
     }
@@ -327,6 +348,7 @@ internal fun TripMap(
         key(view) {
             AndroidView(factory = {
                 view.setOnTouchListener { v, event ->
+                    if (playing) return@setOnTouchListener true
                     when (event.actionMasked) {
                         android.view.MotionEvent.ACTION_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
                         android.view.MotionEvent.ACTION_MOVE -> if (live) follow = false
@@ -337,6 +359,15 @@ internal fun TripMap(
                 }
                 view
             }, modifier = Modifier.matchParentSize())
+        }
+        if (playing && style != null && frameIndex in frames.indices) {
+            Image(
+                bitmap = frames[frameIndex].asImageBitmap(),
+                contentDescription = kind.type,
+                modifier = Modifier.align(Alignment.Center)
+                    .size(if (frames.size == 1) 38.dp else 50.dp)
+                    .graphicsLayer { rotationZ = rotation }
+            )
         }
         if (live && !follow) {
             FilledTonalButton(onClick = { follow = true }, modifier = Modifier.align(Alignment.TopEnd)) {
@@ -399,7 +430,8 @@ internal fun TripMap(
             Spacer(Modifier.width(5.dp))
         }
         TextButton(modifier = Modifier.weight(1f), contentPadding = PaddingValues(0.dp), enabled = style != null, onClick = {
-            if (progress >= 1.0) progress = 0.0
+            if (!playing) frameIndex = -1
+            if (complete) progress = 0.0
             playing = !playing
         }) { Text(if (playing) "Pause" else if (progress > 0 && progress < 1) "Play" else "Replay") }
         TextButton(modifier = Modifier.width(54.dp), contentPadding = PaddingValues(0.dp), onClick = { speed = when (speed) { 1 -> 2; 2 -> 5; 5 -> 10; else -> 1 } }) { Text("$speed×") }
