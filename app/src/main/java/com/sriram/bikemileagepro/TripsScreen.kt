@@ -276,18 +276,12 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
     val idle = idleBreakdown(trip.idleSeconds ?: trip.stops.sumOf { it.seconds }, visibleStops)
     var expanded by androidx.compose.runtime.saveable.rememberSaveable(trip.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        val track = remember(route) {
-            ReplayTrack(DoubleArray(route.size) { route[it].first }, DoubleArray(route.size) { route[it].second })
-        }
-        var replay by remember(trip.id, track) { mutableStateOf(false) }
         val mapFrame = Modifier.fillMaxWidth().fillMaxHeight(0.42f)
             .clip(RoundedCornerShape(18.dp)).border(1.dp, TripEdge, RoundedCornerShape(18.dp))
-        if (replay) TripReplay(track, mapFrame)
-        else TripMap(route, onlineMaps, modifier = mapFrame, stops = visibleStops, selectedStop = selectedStop)
-        if (track.total > 0) {
-            ScreenSegments(listOf("Normal", "3D replay"), if (replay) "3D replay" else "Normal", { it }) {
-                replay = it == "3D replay"
-            }
+        key(trip.id) {
+            SavedTripMap(route, onlineMaps, visibleStops, selectedStop,
+                placeLabel(startPlace, trip.startLat, trip.startLon),
+                placeLabel(endPlace, trip.endLat, trip.endLon), mapFrame)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
