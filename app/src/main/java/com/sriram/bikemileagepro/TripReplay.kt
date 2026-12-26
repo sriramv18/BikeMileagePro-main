@@ -1,6 +1,21 @@
 package com.sriram.bikemileagepro
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.PropertyFactory
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,36 +44,56 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.GeoJsonSource
 
-private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
-
-private fun replayStyle(online: Boolean, dark: Boolean): String {
-    val streets = if (!online) "" else """
-        "streets":{"type":"raster","tiles":["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-        "tileSize":256,"maxzoom":19,"attribution":"© OpenStreetMap contributors"},"""
-    val layer = if (!online) "" else """
-        {"id":"roads","source":"streets","type":"raster","paint":{
-        "raster-opacity":${if (dark) 0.55 else 1.0},"raster-saturation":-0.35}},"""
-    val data = listOf("route","trail","stops","selected","start","end","cursor").joinToString(",") {
-        """"$it":{"type":"geojson","data":$EMPTY}"""
+@Composable
+private fun vehicleBadge(kind: String): android.graphics.Bitmap {
+    val painter = rememberVectorPainter(garageIcon(kind))
+    val pixels = LocalDensity.current
+    return remember(kind, pixels) {
+        val side = with(pixels) { 38.dp.roundToPx() }
+        val image = ImageBitmap(side, side)
+        CanvasDrawScope().draw(pixels, LayoutDirection.Ltr, Canvas(image), Size(side.toFloat(), side.toFloat())) {
+            drawCircle(Color.White)
+            drawCircle(Color(0xFF006955), radius = side * .44f)
+            inset(side * .2f) {
+                with(painter) { draw(size, colorFilter = ColorFilter.tint(Color.White)) }
+            }
+        }
+        image.asAndroidBitmap().apply { this.density = (pixels.density * 160).toInt() }
     }
-    fun dot(id: String, color: String, radius: Int) =
-        """{"id":"$id","type":"circle","source":"$id","paint":{"circle-color":"$color",
-        "circle-radius":$radius,"circle-stroke-color":"#ffffff","circle-stroke-width":2}}"""
-    return """{"version":8,"sources":{$streets$data},"layers":[
-        {"id":"ground","type":"background","paint":{"background-color":"${if (dark) "#092333" else "#E4F4EF"}"}},
-        $layer
-        {"id":"route","type":"line","source":"route","layout":{"line-cap":"round","line-join":"round"},
-         "paint":{"line-color":"#2864DD","line-width":5}},
-        {"id":"trail","type":"line","source":"trail","layout":{"line-cap":"round","line-join":"round"},
-         "paint":{"line-color":"${if (dark) "#11F2CB" else "#008363"}","line-width":6}},
-        ${dot("stops","#DC941E",5)},${dot("selected","#B74C00",10)},
-        ${dot("start","#007E63",8)},${dot("end","#EF662A",8)},${dot("cursor","#1140BE",10)}
-    ]}"""
+}
+
+private fun Style.motorLayers(dark: Boolean, badge: android.graphics.Bitmap) {
+    fun source(key: String): String {
+        val name = "motorpulse-$key"
+        addSource(GeoJsonSource(name))
+        return name
+    }
+    fun line(key: String, tint: String, width: Float) {
+        val id = source(key)
+        addLayer(LineLayer(id, id).withProperties(PropertyFactory.lineWidth(width),
+            PropertyFactory.lineColor(tint), PropertyFactory.lineJoin("round"), PropertyFactory.lineCap("round")))
+    }
+    fun pin(key: String, tint: String, radius: Float) {
+        val id = source(key)
+        addLayer(CircleLayer(id, id).withProperties(PropertyFactory.circleColor(tint),
+            PropertyFactory.circleRadius(radius), PropertyFactory.circleStrokeWidth(2f),
+            PropertyFactory.circleStrokeColor("#FFFFFF")))
+    }
+    line("route", "#2864DD", 5f)
+    line("trail", if (dark) "#11F2CB" else "#008363", 6f)
+    pin("stops", "#DC941E", 5f)
+    pin("selected", "#B74C00", 10f)
+    pin("start", "#007E63", 8f)
+    pin("end", "#EF662A", 8f)
+    val cursor = source("cursor")
+    addImage("garage-vehicle", badge)
+    addLayer(SymbolLayer(cursor, cursor).withProperties(PropertyFactory.iconImage("garage-vehicle"),
+        PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true)))
 }
 
 private fun Style.data(id: String, geometry: String?) {
-    getSourceAs<GeoJsonSource>(id)?.setGeoJson(
-        geometry?.let { """{"type":"Feature","properties":{},"geometry":$it}""" } ?: EMPTY
+    getSourceAs<GeoJsonSource>("motorpulse-$id")?.setGeoJson(
+        geometry?.let { """{"type":"Feature","properties":{},"geometry":$it}""" } ?: """{"type":"FeatureCollection","features":[]}"""
     )
 }
 
@@ -70,10 +105,12 @@ private fun MapLibreMap.lookAt(target: LatLng, tilt: Double, zoom: Double) {
 }
 
 @Composable
-internal fun SavedTripMap(
-    route: List<Pair<Double, Double>>, online: Boolean, stops: List<RideStop>,
-    selected: Int?, start: String, end: String, modifier: Modifier
+internal fun TripMap(
+    route: List<Pair<Double, Double>>, online: Boolean, stops: List<RideStop> = emptyList(),
+    selectedStop: Int? = null, start: String = "", end: String = "", modifier: Modifier,
+    kind: String, live: Boolean = false
 ) {
+    val selected = selectedStop
     val geometry = remember(route) {
         ReplayGeometry(DoubleArray(route.size) { route[it].first }, DoubleArray(route.size) { route[it].second })
     }
@@ -82,23 +119,31 @@ internal fun SavedTripMap(
     val owner = LocalLifecycleOwner.current
     val dark = darkAppearance
     val uri = LocalUriHandler.current
-    var failed by remember(geometry, online) { mutableStateOf(false) }
-    if (failed || track.count < 2 || track.total <= 0) {
-        TripMap(route, online, modifier = modifier, stops = stops, selectedStop = selected)
+    if (track.count == 0) {
+        Box(modifier.background(Ink), contentAlignment = Alignment.Center) {
+            if (live) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(Modifier.size(28.dp), color = Teal)
+                Text("Finding your location…", color = White)
+            } else CardLabel("No route was recorded for this trip.")
+        }
         return
     }
-    val view = remember(context, owner, geometry, online, dark) {
+    val badge = vehicleBadge(kind)
+    val available = online && rememberHasInternet()
+    var unavailable by remember(available, dark) { mutableStateOf(false) }
+    val streets = available && !unavailable
+    val view = remember(context, owner, streets, dark, kind) {
         try {
             MapLibre.getInstance(context.applicationContext)
             MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)
                 .camera(CameraPosition.Builder().target(LatLng(geometry.lat[0], geometry.lon[0])).zoom(12.0).build())).apply {
                 onCreate(null)
-                contentDescription = "Recorded trip map"
+                contentDescription = "$kind · " + if (live) "Live trip map" else "Recorded trip map"
             }
         } catch (_: LinkageError) { null } catch (_: RuntimeException) { null }
     }
     if (view == null) {
-        TripMap(route, online, modifier = modifier, stops = stops, selectedStop = selected)
+        RouteMap(route, height = 190.dp, modifier = modifier, stops = stops, selectedStop = selected)
         return
     }
     var map by remember(view) { mutableStateOf<MapLibreMap?>(null) }
@@ -111,6 +156,7 @@ internal fun SavedTripMap(
     var reset by remember(view) { mutableIntStateOf(0) }
     val tilt = if (tilted) 50.0 else 0.0
     val bounds = remember(geometry) {
+        if (live || track.total <= 0) null else
         LatLngBounds.Builder().apply {
             for (i in 0 until track.count) include(LatLng(geometry.lat[i], geometry.lon[i]))
         }.build()
@@ -132,8 +178,15 @@ internal fun SavedTripMap(
                 ready.uiSettings.setTiltGesturesEnabled(false)
                 ready.uiSettings.setAttributionEnabled(false)
                 ready.uiSettings.setLogoEnabled(false)
-                ready.setStyle(Style.Builder().fromJson(replayStyle(online, dark))) { loaded ->
+                val builder = if (streets) {
+                    Style.Builder().fromUri("https://tiles.openfreemap.org/styles/" + if (dark) "dark" else "liberty")
+                } else {
+                    val color = if (dark) "#092333" else "#E4F4EF"
+                    Style.Builder().fromJson("""{"version":8,"sources":{},"layers":[{"id":"ground","type":"background","paint":{"background-color":"$color"}}]}""")
+                }
+                ready.setStyle(builder) { loaded ->
                     if (!disposed) {
+                        loaded.motorLayers(dark, badge)
                         map = ready
                         style = loaded
                     }
@@ -151,14 +204,15 @@ internal fun SavedTripMap(
     LaunchedEffect(view, style, active) {
         if (style == null && active) {
             delay(12000)
-            if (style == null) failed = true
+            if (style == null) unavailable = true
         }
     }
-    LaunchedEffect(style, stops) {
+    LaunchedEffect(style, stops, geometry) {
         val s = style ?: return@LaunchedEffect
-        s.data("route", geometry.lines(1.0, false))
+        s.data("route", if (track.total > 0) geometry.lines(1.0, false) else null)
         s.data("start", point(geometry.lat.first(), geometry.lon.first()))
-        s.data("end", point(geometry.lat.last(), geometry.lon.last()))
+        if (live) s.data("cursor", point(geometry.lat.last(), geometry.lon.last()))
+        else s.data("end", point(geometry.lat.last(), geometry.lon.last()))
         val coords = stops.filter { it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0 }
             .joinToString(",") { "[${it.longitude},${it.latitude}]" }
         s.data("stops", if (coords.isEmpty()) null else """{"type":"MultiPoint","coordinates":[$coords]}""")
@@ -166,7 +220,8 @@ internal fun SavedTripMap(
     LaunchedEffect(selected) {
         if (selected != null) { playing = false; progress = 0.0 }
     }
-    LaunchedEffect(style, selected, tilt, reset, active, progress >= 1.0, playing) {
+    var follow by remember(view) { mutableStateOf(true) }
+    LaunchedEffect(geometry, follow, style, selected, tilt, reset, active, progress >= 1.0, playing) {
         val m = map ?: return@LaunchedEffect
         if (!active) return@LaunchedEffect
         while (view.width == 0 || view.height == 0) withFrameNanos { }
@@ -174,7 +229,9 @@ internal fun SavedTripMap(
             it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
         }
         style?.data("selected", stop?.let { point(it.latitude, it.longitude) })
-        if (!playing && progress == 0.0 && stop != null) {
+        if (live || bounds == null) {
+            if (follow) m.lookAt(LatLng(geometry.lat.last(), geometry.lon.last()), tilt, 16.0)
+        } else if (!playing && progress == 0.0 && stop != null) {
             m.lookAt(LatLng(stop.latitude, stop.longitude), tilt, 16.0)
         } else if (progress == 0.0 || progress >= 1.0) {
             val pad = (minOf(view.width, view.height) * .18).toInt()
@@ -183,6 +240,7 @@ internal fun SavedTripMap(
         }
     }
     LaunchedEffect(style, playing, speed, active, tilt, reset) {
+        if (live || track.total <= 0.0) return@LaunchedEffect
         val s = style ?: return@LaunchedEffect
         val m = map ?: return@LaunchedEffect
         if (!active) return@LaunchedEffect
@@ -212,20 +270,47 @@ internal fun SavedTripMap(
     }
 
     Box(modifier) {
-        AndroidView(factory = { view }, modifier = Modifier.matchParentSize())
+        key(view) {
+            AndroidView(factory = {
+                view.setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                        android.view.MotionEvent.ACTION_MOVE -> if (live) follow = false
+                        android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    false
+                }
+                view
+            }, modifier = Modifier.matchParentSize())
+        }
+        if (live && !follow) {
+            FilledTonalButton(onClick = { follow = true }, modifier = Modifier.align(Alignment.TopEnd)) {
+                Text("Recenter")
+            }
+        }
         if (style == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Teal)
-        Surface(Modifier.align(Alignment.TopCenter).padding(6.dp), color = Ink.copy(alpha = .93f),
+        if (live) Surface(Modifier.align(Alignment.TopStart).padding(6.dp), color = Ink, shape = RoundedCornerShape(10.dp)) {
+            Text(kind, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = White, fontSize = 12.sp)
+        }
+        if (!live) Surface(Modifier.align(Alignment.TopCenter).padding(6.dp), color = Ink.copy(alpha = .93f),
             shape = RoundedCornerShape(10.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Icon(garageIcon(kind), contentDescription = kind, tint = Teal, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
                 Text("Start · $start", Modifier.weight(1f), color = White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("End · $end", Modifier.weight(1f), color = White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text(if (online) "© OpenStreetMap contributors" else "Offline route",
-            Modifier.align(Alignment.BottomStart).background(Ink).clickable(enabled = online) {
-                uri.openUri("https://www.openstreetmap.org/copyright")
-            }.padding(5.dp), color = White, fontSize = 11.sp)
+        Row(Modifier.align(Alignment.BottomStart).background(Ink).padding(4.dp)) {
+            if (streets) {
+                Text("OpenFreeMap ", Modifier.clickable { uri.openUri("https://openfreemap.org/") }, color = White, fontSize = 10.sp)
+                Text("© OpenMapTiles ", Modifier.clickable { uri.openUri("https://openmaptiles.org/") }, color = White, fontSize = 10.sp)
+                Text("© OpenStreetMap", Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") }, color = White, fontSize = 10.sp)
+            } else Text("Offline route", color = White, fontSize = 11.sp)
+        }
     }
+    if (live || track.total <= 0.0) return
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         listOf(false,true).forEach { mode ->
             FilterChip(selected = tilted == mode, onClick = { tilted = mode },

@@ -140,8 +140,8 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("OpenStreetMap", color = White, fontWeight = FontWeight.SemiBold)
-                        CardLabel("Show map tiles when online. The recorded route is available offline.")
+                        Text("MapLibre street map", color = White, fontWeight = FontWeight.SemiBold)
+                        CardLabel("Show OpenFreeMap streets when online. The recorded route is available offline.")
                     }
                     Switch(checked = onlineMaps, onCheckedChange = null)
                 }

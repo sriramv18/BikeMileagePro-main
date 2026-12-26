@@ -110,7 +110,6 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
-        TripMapConfiguration.initialize(this)
         db = TripDatabase(this)
         store = ActiveTripStore(this)
         if (intent.action == RideTrackingService.ACTION_SHOW_TRIPS) ui.openTripsRequest++
@@ -500,7 +499,7 @@ private fun MileageApp(env: Env) {
                         if (trip != null) TripDetailsScreen(appEnv, trip, tripMileage[trip.id], tank.consumption[trip.id], onDeleted = closeScreen)
                         else EmptyState("Trip unavailable", "Go back to your saved trips.")
                     }
-                    Screen.TRIP_MAP -> LiveTripMapScreen(appEnv)
+                    Screen.TRIP_MAP -> LiveTripMapScreen(appEnv, vehicle)
                     Screen.FUEL -> FuelScreen(appEnv, fuels, intervals, overall, tank, openTank, saved = savedFuelVehicle == vehicle.id)
                     Screen.ADD_FUEL -> AddFuelScreen(appEnv, vehicle, fuels, overall, tank.profile) {
                         savedFuelVehicle = vehicle.id
