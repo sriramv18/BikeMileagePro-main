@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.SymbolLayer
@@ -62,7 +63,52 @@ private fun vehicleBadge(kind: String): android.graphics.Bitmap {
     }
 }
 
-private fun Style.motorLayers(dark: Boolean, badge: android.graphics.Bitmap) {
+// Each sheet has eight columns of 100 px renders, clockwise from north.
+@Composable
+private fun vehicleFrames(kind: MarkerVehicle): List<android.graphics.Bitmap> {
+    val resource = when (kind.type) {
+        "Motorcycle" -> R.drawable.route_motorcycle
+        "Car" -> R.drawable.route_car
+        else -> return listOf(vehicleBadge(kind.type))
+    }
+    val resources = LocalContext.current.resources
+    return remember(kind, resources) {
+        val sheet = android.graphics.BitmapFactory.decodeResource(resources, resource)
+        val tint = kind.paint
+        val pixels = IntArray(10000)
+        List(32) { frame ->
+            sheet.getPixels(pixels, 0, 100, (frame % 8) * 100, (frame / 8) * 100, 100, 100)
+            // Only the red bodywork is painted. Preserve the glass, tyres and white edge.
+            if (tint != null) for (index in pixels.indices) {
+                val pixel = pixels[index]
+                val r = android.graphics.Color.red(pixel)
+                val g = android.graphics.Color.green(pixel)
+                val b = android.graphics.Color.blue(pixel)
+                if (r > 80 && r > 2 * maxOf(g, b)) {
+                    val shade = r / 210f
+                    pixels[index] = android.graphics.Color.argb(android.graphics.Color.alpha(pixel),
+                        (tint.red * shade * 255).toInt().coerceIn(0,255),
+                        (tint.green * shade * 255).toInt().coerceIn(0,255),
+                        (tint.blue * shade * 255).toInt().coerceIn(0,255))
+                }
+            }
+            android.graphics.Bitmap.createBitmap(pixels, 100, 100, android.graphics.Bitmap.Config.ARGB_8888)
+                .apply { density = 320 }
+        }.also { sheet.recycle() }
+    }
+}
+
+private fun Style.vehicleAt(lat: Double, lon: Double, heading: Double, frames: Int) {
+    val turn = if (frames == 1) 0.0 else heading
+    val step = 360.0 / frames
+    val index = (turn / step + .5).toInt()
+    val properties = """{"image":"garage-${index % frames}","angle":${turn - index * step}}"""
+    getSourceAs<GeoJsonSource>("motorpulse-cursor")?.setGeoJson(
+        """{"type":"Feature","properties":$properties,"geometry":${point(lat, lon)}}"""
+    )
+}
+
+private fun Style.motorLayers(dark: Boolean, frames: List<android.graphics.Bitmap>) {
     fun source(key: String): String {
         val name = "motorpulse-$key"
         addSource(GeoJsonSource(name))
@@ -86,8 +132,11 @@ private fun Style.motorLayers(dark: Boolean, badge: android.graphics.Bitmap) {
     pin("start", "#007E63", 8f)
     pin("end", "#EF662A", 8f)
     val cursor = source("cursor")
-    addImage("garage-vehicle", badge)
-    addLayer(SymbolLayer(cursor, cursor).withProperties(PropertyFactory.iconImage("garage-vehicle"),
+    frames.forEachIndexed { i, bitmap -> addImage("garage-$i", bitmap) }
+    addLayer(SymbolLayer(cursor, cursor).withProperties(PropertyFactory.iconImage(Expression.get("image")),
+        PropertyFactory.iconRotate(Expression.get("angle")),
+        PropertyFactory.iconRotationAlignment(if (frames.size > 1) "map" else "viewport"),
+        PropertyFactory.iconPitchAlignment("viewport"),
         PropertyFactory.iconAllowOverlap(true), PropertyFactory.iconIgnorePlacement(true)))
 }
 
@@ -108,7 +157,7 @@ private fun MapLibreMap.lookAt(target: LatLng, tilt: Double, zoom: Double) {
 internal fun TripMap(
     route: List<Pair<Double, Double>>, online: Boolean, stops: List<RideStop> = emptyList(),
     selectedStop: Int? = null, start: String = "", end: String = "", modifier: Modifier,
-    kind: String, live: Boolean = false
+    kind: MarkerVehicle, live: Boolean = false
 ) {
     val selected = selectedStop
     val geometry = remember(route) {
@@ -128,7 +177,7 @@ internal fun TripMap(
         }
         return
     }
-    val badge = vehicleBadge(kind)
+    val frames = vehicleFrames(kind)
     val available = online && rememberHasInternet()
     var unavailable by remember(available, dark) { mutableStateOf(false) }
     val streets = available && !unavailable
@@ -138,7 +187,7 @@ internal fun TripMap(
             MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)
                 .camera(CameraPosition.Builder().target(LatLng(geometry.lat[0], geometry.lon[0])).zoom(12.0).build())).apply {
                 onCreate(null)
-                contentDescription = "$kind · " + if (live) "Live trip map" else "Recorded trip map"
+                contentDescription = "${kind.type} · " + if (live) "Live trip map" else "Recorded trip map"
             }
         } catch (_: LinkageError) { null } catch (_: RuntimeException) { null }
     }
@@ -186,7 +235,7 @@ internal fun TripMap(
                 }
                 ready.setStyle(builder) { loaded ->
                     if (!disposed) {
-                        loaded.motorLayers(dark, badge)
+                        loaded.motorLayers(dark, frames)
                         map = ready
                         style = loaded
                     }
@@ -211,7 +260,7 @@ internal fun TripMap(
         val s = style ?: return@LaunchedEffect
         s.data("route", if (track.total > 0) geometry.lines(1.0, false) else null)
         s.data("start", point(geometry.lat.first(), geometry.lon.first()))
-        if (live) s.data("cursor", point(geometry.lat.last(), geometry.lon.last()))
+        if (live) s.vehicleAt(geometry.lat.last(), geometry.lon.last(), geometry.heading(1.0), frames.size)
         else s.data("end", point(geometry.lat.last(), geometry.lon.last()))
         val coords = stops.filter { it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0 }
             .joinToString(",") { "[${it.longitude},${it.latitude}]" }
@@ -254,7 +303,8 @@ internal fun TripMap(
         var trailAt = -1.0
         do {
             val pos = geometry.position(progress)
-            s.data("cursor", if (progress >= 1.0) null else point(pos[0], pos[1]))
+            if (progress >= 1.0) s.data("cursor", null)
+            else s.vehicleAt(pos[0], pos[1], geometry.heading(progress), frames.size)
             if (progress - trailAt >= .005 || progress >= 1.0) {
                 s.data("trail", geometry.lines(progress, progress < 1.0))
                 trailAt = progress
@@ -291,12 +341,12 @@ internal fun TripMap(
         }
         if (style == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Teal)
         if (live) Surface(Modifier.align(Alignment.TopStart).padding(6.dp), color = Ink, shape = RoundedCornerShape(10.dp)) {
-            Text(kind, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = White, fontSize = 12.sp)
+            Text(kind.type, Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = White, fontSize = 12.sp)
         }
         if (!live) Surface(Modifier.align(Alignment.TopCenter).padding(6.dp), color = Ink.copy(alpha = .93f),
             shape = RoundedCornerShape(10.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Icon(garageIcon(kind), contentDescription = kind, tint = Teal, modifier = Modifier.size(20.dp))
+                Icon(garageIcon(kind.type), contentDescription = kind.type, tint = Teal, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Start · $start", Modifier.weight(1f), color = White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("End · $end", Modifier.weight(1f), color = White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -47,9 +47,10 @@ internal fun TripsScreen(
     val onlineMaps = remember(context) {
         context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean(ONLINE_TRIP_MAP, true)
     }
-    val liveVehicleName = remember(live.vehicleId, env.ui.dataVersion) {
-        env.db.vehicles().firstOrNull { it.id == live.vehicleId }?.name ?: ""
+    val liveVehicle = remember(live.vehicleId, env.ui.dataVersion) {
+        env.db.vehicles().firstOrNull { it.id == live.vehicleId }
     }
+    val liveVehicleName = liveVehicle?.name.orEmpty()
 
 
     var historyFilter by remember(vehicle.id) { mutableStateOf("All trips") }
@@ -90,8 +91,7 @@ internal fun TripsScreen(
                     if (route.isNotEmpty() || ui.waitingForMovement || live.state != TripState.IDLE) {
                         Box(Modifier.fillMaxWidth()) {
                             TripMap(route, onlineMaps, live = true, modifier = Modifier.fillMaxWidth().height(190.dp),
-                                kind = tripVehicleKind(env, if (live.state == TripState.IDLE) vehicle.id else live.vehicleId,
-                                    liveVehicleName.ifBlank { vehicle.name }))
+                                kind = markerVehicle(env, if (live.state == TripState.IDLE) vehicle else liveVehicle ?: vehicle))
                             if (live.state == TripState.RUNNING) SpeedBadge(
                                 live.speedKmh.takeUnless { ui.gpsSignalMissing }, "Now",
                                 Modifier.align(Alignment.BottomEnd).padding(8.dp))
@@ -282,7 +282,7 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
             .clip(RoundedCornerShape(18.dp)).border(1.dp, TripEdge, RoundedCornerShape(18.dp))
         key(trip.id) {
             val kind = remember(trip.vehicleId, env.ui.dataVersion) {
-                tripVehicleKind(env, trip.vehicleId, env.db.vehicles().firstOrNull { it.id == trip.vehicleId }?.name.orEmpty())
+                markerVehicle(env, env.db.vehicles().firstOrNull { it.id == trip.vehicleId })
             }
             TripMap(route, onlineMaps, visibleStops, selectedStop,
                 placeLabel(startPlace, trip.startLat, trip.startLon),
@@ -438,7 +438,7 @@ internal fun LiveTripMapScreen(env: Env, vehicle: Vehicle) {
     val visibleStops = remember(live.stops) { displayStops(live.stops) }
     val kind = remember(live.vehicleId, vehicle.id, env.ui.dataVersion) {
         val current = env.db.vehicles().firstOrNull { it.id == live.vehicleId } ?: vehicle
-        tripVehicleKind(env, current.id, current.name)
+        markerVehicle(env, current)
     }
     FullMapPanel(
         liveRoute(env), rememberOnlineMaps(env), live = true, kind = kind, stops = visibleStops,
@@ -522,7 +522,7 @@ private fun RideTimelineRow(label: String, value: String, onClick: (() -> Unit)?
 
 @Composable
 private fun FullMapPanel(
-    route: List<Pair<Double, Double>>, onlineMaps: Boolean, live: Boolean, kind: String,
+    route: List<Pair<Double, Double>>, onlineMaps: Boolean, live: Boolean, kind: MarkerVehicle,
     summary: @Composable RowScope.() -> Unit,
     stops: List<RideStop> = emptyList(),
     selectedStop: Int? = null,

@@ -340,10 +340,7 @@ private fun VehicleArt(vehicle: Vehicle, kind: String, prefs: android.content.Sh
         }
         failed = value == null
     }
-    val colour = mapOf("red" to 0xFFC83B44, "blue" to 0xFF2876DA, "black" to 0xFF222831,
-        "white" to 0xFFFDFDFD, "silver" to 0xFFB7C2CC, "grey" to 0xFF747F89, "gray" to 0xFF747F89,
-        "yellow" to 0xFFFFC120, "green" to 0xFF219666, "orange" to 0xFFEE7823, "brown" to 0xFF83563F)
-        .entries.firstOrNull { vehicle.variant.contains(it.key, ignoreCase = true) }?.value?.let { Color(it) }
+    val colour = garagePaint(vehicle.variant)
     val paint = colour ?: Teal
     ScreenCard {
         Column {
@@ -384,3 +381,8 @@ private fun VehicleArt(vehicle: Vehicle, kind: String, prefs: android.content.Sh
 }
 
 private data class GaragePhoto(val source: String, val bitmap: android.graphics.Bitmap, val width: Int, val height: Int)
+
+internal fun garagePaint(variant: String): Color? = mapOf("red" to 0xFFC83B44, "blue" to 0xFF2876DA, "black" to 0xFF222831,
+        "white" to 0xFFFDFDFD, "silver" to 0xFFB7C2CC, "grey" to 0xFF747F89, "gray" to 0xFF747F89,
+        "yellow" to 0xFFFFC120, "green" to 0xFF219666, "orange" to 0xFFEE7823, "brown" to 0xFF83563F)
+        .entries.firstOrNull { variant.contains(it.key, ignoreCase = true) }?.value?.let { Color(it) }

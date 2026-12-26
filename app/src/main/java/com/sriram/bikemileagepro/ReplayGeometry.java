@@ -18,6 +18,18 @@ final class ReplayGeometry {
         }
     }
 
+    // Compass heading over a short distance window, never across a route break.
+    double heading(double fraction) {
+        if (track.count < 2 || track.total <= 0) return 0;
+        double m = Math.max(0, Math.min(1, fraction)) * track.total;
+        int a = Math.max(0, track.next(m) - 1), b = a;
+        while (a > 0 && track.connected[a] && track.distance[a] > m - 5) a--;
+        while (b + 1 < track.count && track.connected[b+1] && track.distance[b] < m + 5) b++;
+        double east = track.x[b] - track.x[a], north = track.y[a] - track.y[b];
+        if (east == 0 && north == 0) return 0;
+        return (Math.toDegrees(Math.atan2(east, north)) + 360) % 360;
+    }
+
     double[] position(double fraction) {
         if (track.count == 0) return null;
         if (fraction <= 0) return new double[]{lat[0], lon[0]};
