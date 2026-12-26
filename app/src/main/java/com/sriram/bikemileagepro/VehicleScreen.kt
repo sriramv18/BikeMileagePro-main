@@ -229,7 +229,7 @@ private fun AddVehicleDialog(
 
 internal fun inferKind(name: String) = if (Regex("truck|lorry|tractor", RegexOption.IGNORE_CASE).containsMatchIn(name)) "Truck" else if (Regex("bus|coach", RegexOption.IGNORE_CASE).containsMatchIn(name)) "Bus" else if (Regex("kia|sonet|car\\b|suv|hyundai|maruti|toyota|nexon|city\\b", RegexOption.IGNORE_CASE).containsMatchIn(name)) "Car" else "Motorcycle"
 
-private fun garageIcon(kind: String) = when (kind) {
+internal fun garageIcon(kind: String) = when (kind) {
     "Motorcycle" -> Icons.Default.TwoWheeler
     "Car" -> Icons.Default.DirectionsCar
     "Truck" -> Icons.Default.LocalShipping
