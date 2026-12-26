@@ -751,6 +751,28 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         startRide(vehicleId)
     }
 
+    // A sound failure must never interrupt recording. Respect the phone's sound profile.
+    private fun playStartChime() {
+        runCatching {
+            if (!getSharedPreferences("app_settings", MODE_PRIVATE).getBoolean("trip_start_chime", true)) return
+            val audio = getSystemService(android.media.AudioManager::class.java) ?: return
+            val stream = android.media.AudioManager.STREAM_NOTIFICATION
+            if (audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL ||
+                audio.isStreamMute(stream) || audio.getStreamVolume(stream) == 0) return
+            val notifications = getSystemService(android.app.NotificationManager::class.java) ?: return
+            if (notifications.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) return
+            val tone = android.media.ToneGenerator(stream, 75)
+            var scheduled = false
+            try {
+                if (tone.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 300)) {
+                    scheduled = handler.postDelayed({ runCatching { tone.release() } }, 500L)
+                }
+            } finally {
+                if (!scheduled) tone.release()
+            }
+        }
+    }
+
     private fun startRide(
         vehicleId: Long, alreadyForeground: Boolean = false,
         openingRoute: List<Location> = emptyList()
@@ -788,6 +810,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
                 if (last != null) segmentStartedNanos = last.elapsedRealtimeNanos
                 previous = last
                 routeAnchor = last
+                if (last != null) playStartChime()
             } else pauseInternal(trip)
         } catch (_: Exception) {
             monitoringRide = false
@@ -998,6 +1021,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             routeAnchor = location
         }
         store.save(updated)
+        if (added && trip.startLat == null) playStartChime()
         if (shouldAutoStopRide(idleAutoStopEnabled, gpsStopRemainingMs, stationaryMillis,
                 autoStopIdleMs, armedVehicleId == updated.vehicleId)) {
             finishRide()
