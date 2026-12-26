@@ -104,6 +104,7 @@ private fun MapLibreMap.lookAt(target: LatLng, tilt: Double, zoom: Double) {
         .target(target).tilt(tilt).zoom(zoom).bearing(0.0).build()))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TripMap(
     route: List<Pair<Double, Double>>, online: Boolean, stops: List<RideStop> = emptyList(),
@@ -302,12 +303,21 @@ internal fun TripMap(
                 Text("End · $end", Modifier.weight(1f), color = White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Row(Modifier.align(Alignment.BottomStart).background(Ink).padding(4.dp)) {
+        FlowRow(
+            Modifier.align(Alignment.BottomStart)
+                .padding(start = 6.dp, end = if (live) 96.dp else 6.dp, bottom = 6.dp)
+                .background(Color(0xE6072430), RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text("@MotorPulse", color = Color(0xFF64F4CD), fontSize = 12.sp, lineHeight = 16.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
             if (streets) {
-                Text("OpenFreeMap ", Modifier.clickable { uri.openUri("https://openfreemap.org/") }, color = White, fontSize = 10.sp)
-                Text("© OpenMapTiles ", Modifier.clickable { uri.openUri("https://openmaptiles.org/") }, color = White, fontSize = 10.sp)
-                Text("© OpenStreetMap", Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") }, color = White, fontSize = 10.sp)
-            } else Text("Offline route", color = White, fontSize = 11.sp)
+                Text("© OpenMapTiles", Modifier.clickable { uri.openUri("https://openmaptiles.org/") },
+                    color = Color.White, fontSize = 11.sp, lineHeight = 16.sp)
+                Text("© OpenStreetMap", Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") },
+                    color = Color.White, fontSize = 11.sp, lineHeight = 16.sp)
+            } else Text("Offline route", color = Color.White, fontSize = 11.sp, lineHeight = 16.sp)
         }
     }
     if (live || track.total <= 0.0) return
