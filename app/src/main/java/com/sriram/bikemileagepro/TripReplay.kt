@@ -20,6 +20,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -303,21 +306,39 @@ internal fun TripMap(
                 Text("End · $end", Modifier.weight(1f), color = White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        FlowRow(
+        var intro by remember(view) { mutableStateOf(true) }
+        var details by remember(view) { mutableStateOf(false) }
+        LaunchedEffect(view, active, style, intro) {
+            if (streets && active && style != null && intro) {
+                delay(5000L)
+                intro = false
+            }
+        }
+        Row(
             Modifier.align(Alignment.BottomStart)
                 .padding(start = 6.dp, end = if (live) 96.dp else 6.dp, bottom = 6.dp)
-                .background(Color(0xE6072430), RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                .background(Color(0xE6072430), RoundedCornerShape(10.dp))
+                .padding(start = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("@MotorPulse", color = Color(0xFF64F4CD), fontSize = 12.sp, lineHeight = 16.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Column(Modifier.weight(1f, fill = false).padding(vertical = 6.dp)) {
+                Text("@MotorPulse", color = Color(0xFF64F4CD), fontSize = 12.sp, lineHeight = 16.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                if (streets && (intro || details)) {
+                    Text("© OpenMapTiles", Modifier.clickable { uri.openUri("https://openmaptiles.org/") },
+                        color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
+                    Text("© OpenStreetMap", Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") },
+                        color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
+                }
+            }
             if (streets) {
-                Text("© OpenMapTiles", Modifier.clickable { uri.openUri("https://openmaptiles.org/") },
-                    color = Color.White, fontSize = 11.sp, lineHeight = 16.sp)
-                Text("© OpenStreetMap", Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") },
-                    color = Color.White, fontSize = 11.sp, lineHeight = 16.sp)
-            } else Text("Offline route", color = Color.White, fontSize = 11.sp, lineHeight = 16.sp)
+                val expanded = intro || details
+                IconButton(onClick = { details = !expanded; intro = false }) {
+                    Icon(if (expanded) Icons.Default.Close else Icons.Default.Info,
+                        if (expanded) "Hide map credits" else "Show map credits",
+                        tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            } else Spacer(Modifier.width(9.dp))
         }
     }
     if (live || track.total <= 0.0) return
