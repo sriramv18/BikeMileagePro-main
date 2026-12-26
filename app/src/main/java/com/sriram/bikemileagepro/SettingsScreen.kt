@@ -21,6 +21,7 @@ internal var appearanceChoice by mutableStateOf("System")
 @Composable
 internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Unit) {
     val prefs = remember { env.context.getSharedPreferences("app_settings", Context.MODE_PRIVATE) }
+    var tripChime by remember { mutableStateOf(prefs.getBoolean("trip_start_chime", true)) }
     var onlineMaps by remember { mutableStateOf(prefs.getBoolean(ONLINE_TRIP_MAP, true)) }
     var weekStart by remember { mutableStateOf(WeekStart.fromPreference(prefs.getString(WEEK_START_PREF, null))) }
     var metric by remember {
@@ -95,6 +96,30 @@ internal fun SettingsScreen(env: Env, vehicleCount: Int, onOpenVehicle: () -> Un
                     SettingsRow("Location", if (env.ui.hasLocationPermission) "Allowed" else "Off", env.actions::openAppSettings)
                     HorizontalDivider(color = CardBorder)
                     SettingsRow("Ride notifications", if (env.ui.rideNotificationsEnabled) "Allowed" else "Off", env.actions::openRideNotificationSettings)
+                }
+            }
+        }
+        item {
+            CardLabel("Tracking sound")
+            Spacer(Modifier.height(6.dp))
+            ScreenCard {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(
+                        value = tripChime,
+                        role = Role.Switch,
+                        onValueChange = {
+                            tripChime = it
+                            prefs.edit().putBoolean("trip_start_chime", it).apply()
+                        }
+                    ).padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Trip start sound", color = White, fontWeight = FontWeight.SemiBold)
+                        CardLabel("Play a short chime when GPS starts recording a new trip.")
+                    }
+                    Switch(checked = tripChime, onCheckedChange = null)
                 }
             }
         }
