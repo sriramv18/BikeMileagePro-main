@@ -2,7 +2,7 @@ name: MotorPulse preview
 on:
   workflow_dispatch:
   push:
-    branches: ['feature/miniature-vehicle-markers', 'feature/motorpulse-1-2-0', 'feature/maplibre-trip-replay', 'fix/trip-start-sound', 'fix/gps-batch-order', 'fix/garage-trip-type', 'feature/glass-reservoir', 'fix/ride-summary-garage', 'feature/motorpulse-home', 'fix/per-trip-chart', 'feature/motorpulse-updates', 'fix/gps-fused-recovery', 'feature/motorpulse-virtual-tank', 'fix/core-gps-engine-v1.1.21', 'feature/ride-map-leg-speed', 'fix/apk-update-1.1.24']
+    branches: ['fix/stable-map-replay', 'feature/miniature-vehicle-markers', 'feature/motorpulse-1-2-0', 'feature/maplibre-trip-replay', 'fix/trip-start-sound', 'fix/gps-batch-order', 'fix/garage-trip-type', 'feature/glass-reservoir', 'fix/ride-summary-garage', 'feature/motorpulse-home', 'fix/per-trip-chart', 'feature/motorpulse-updates', 'fix/gps-fused-recovery', 'feature/motorpulse-virtual-tank', 'fix/core-gps-engine-v1.1.21', 'feature/ride-map-leg-speed', 'fix/apk-update-1.1.24']
 
 permissions:
   contents: read
@@ -39,10 +39,10 @@ jobs:
           metadata="$("$build_tools/aapt" dump badging "$apk")"
           [[ "$metadata" == "package: name='com.sriram.bikemileagepro.preview' "* ]]
           mkdir -p verified
-          cp "$apk" verified/MotorPulse-1.2.0-preview.apk
+          cp "$apk" verified/MotorPulse-1.2.1-preview.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MotorPulse-1.2.0-gps-preview
+          name: MotorPulse-1.2.1-gps-preview
           path: verified/*.apk
           if-no-files-found: error
 
