@@ -231,6 +231,16 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         val listener = object : LocationListener {
             override fun onLocationChanged(fix: Location) {
                 if (auxiliary !== this || !fix.hasAccuracy()) return
+                // Let older direct fixes drain before a newer fallback can advance the route.
+                val priorNanos = (if (waiting) departureFixes.lastOrNull() else previous)?.elapsedRealtimeNanos
+                if (fix.provider == "fused" && priorNanos != null &&
+                    fix.elapsedRealtimeNanos - priorNanos > 6_000_000_000L) {
+                    val copy = Location(fix)
+                    handler.postDelayed({ deliver(copy) }, 1000L)
+                } else deliver(fix)
+            }
+            private fun deliver(fix: Location) {
+                if (auxiliary !== this) return
                 val since = if (waiting) armedAtNanos else segmentStartedNanos
                 val prior = if (waiting) departureFixes.lastOrNull() else previous
                 val fused = Build.VERSION.SDK_INT >= 31 && fix.provider == LocationManager.FUSED_PROVIDER
@@ -359,9 +369,14 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             handler.postDelayed(this, 5_000L)
         }
     }
+    private var departureBatch: MutableList<Location>? = null
     private val waitingListener = object : LocationListener {
         override fun onLocationChanged(fix: Location) {
             val vehicleId = waitingVehicleId ?: return
+            departureBatch?.let { batch ->
+                if (fix.provider == LocationManager.GPS_PROVIDER) batch.add(Location(fix))
+                return
+            }
             if (fix.elapsedRealtimeNanos >= armedAtNanos) {
                 startupRetry.callback(SystemClock.elapsedRealtime(), fix.elapsedRealtimeNanos / 1_000_000L)
             }
@@ -406,8 +421,22 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
             val start = DepartureWindow.start(samples)
             if (start < 0) return
             val openingRoute = departureFixes.drop(start)
-            stopWaiting()
-            startRide(vehicleId, alreadyForeground = true, openingRoute = openingRoute)
+            // Unregistering during a delayed batch discards the remaining departure points.
+            val batch = mutableListOf<Location>()
+            departureBatch = batch
+            val handoff = Runnable {
+                if (departureBatch !== batch || waitingVehicleId != vehicleId) return@Runnable
+                stopWaiting()
+                startRide(vehicleId, alreadyForeground = true, openingRoute = openingRoute)
+                if (listening && previous === openingRoute.last()) {
+                    batch.sortedBy { it.elapsedRealtimeNanos }.forEach { point ->
+                        this@RideTrackingService.onLocationChanged(point)
+                    }
+                }
+            }
+            if (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos > 5_000_000_000L)
+                handler.postDelayed(handoff, 1000L)
+            else handoff.run()
         }
         override fun onProviderEnabled(provider: String) = Unit
         override fun onProviderDisabled(provider: String) {
@@ -460,6 +489,7 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         livePreview = false
         startupStatus.value = "Acquiring GPS…"
         preview.value = null
+        departureBatch = null
         waitingVehicleId = null
         gpsSignalMissing = false
         resetMovement()
@@ -736,10 +766,13 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         lastCallbackMs = 0L
         lastAcceptedMs = SystemClock.elapsedRealtime()
         trace("start")
+        val elapsedAtStart = recordedMillis + (last?.let {
+            ((SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000L).coerceAtLeast(0L)
+        } ?: 0L)
         val trip = ActiveTrip(
             uid = logUid, vehicleId = vehicleId, state = TripState.RUNNING,
             tick = SystemClock.elapsedRealtime(), movingMs = recordedMillis, idleMillis = 0L,
-            startedAt = now - recordedMillis, segmentStart = now, lastFixAt = now, activeMillis = recordedMillis,
+            startedAt = now - elapsedAtStart, segmentStart = now, lastFixAt = now, activeMillis = elapsedAtStart,
             distanceKm = openingRoute.zipWithNext { from, to -> from.distanceTo(to).toDouble() }.sum() / 1000.0,
             maxSpeed = openingRoute.maxOfOrNull { (it.validSpeed() ?: 0.0) * 3.6 } ?: 0.0,
             speedKmh = last?.let { (it.validSpeed() ?: 0.0) * 3.6 } ?: 0.0,
@@ -751,7 +784,11 @@ class RideTrackingService : Service(), LocationListener, SensorEventListener {
         try {
             if (alreadyForeground) refreshNotification(trip) else enterForeground(trip)
             monitoringRide = true
-            if (startListening()) { previous = last; routeAnchor = last } else pauseInternal(trip)
+            if (startListening()) {
+                if (last != null) segmentStartedNanos = last.elapsedRealtimeNanos
+                previous = last
+                routeAnchor = last
+            } else pauseInternal(trip)
         } catch (_: Exception) {
             monitoringRide = false
             store.save(store.settleInterrupted(trip), sync = true)

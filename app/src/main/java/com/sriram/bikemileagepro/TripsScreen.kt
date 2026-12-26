@@ -276,9 +276,19 @@ internal fun TripDetailsScreen(env: Env, trip: TripRecord, mileage: TripMileage?
     val idle = idleBreakdown(trip.idleSeconds ?: trip.stops.sumOf { it.seconds }, visibleStops)
     var expanded by androidx.compose.runtime.saveable.rememberSaveable(trip.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        TripMap(route, onlineMaps, modifier = Modifier.fillMaxWidth().fillMaxHeight(0.42f)
-            .clip(RoundedCornerShape(18.dp)).border(1.dp, TripEdge, RoundedCornerShape(18.dp)),
-            stops = visibleStops, selectedStop = selectedStop)
+        val track = remember(route) {
+            ReplayTrack(DoubleArray(route.size) { route[it].first }, DoubleArray(route.size) { route[it].second })
+        }
+        var replay by remember(trip.id, track) { mutableStateOf(false) }
+        val mapFrame = Modifier.fillMaxWidth().fillMaxHeight(0.42f)
+            .clip(RoundedCornerShape(18.dp)).border(1.dp, TripEdge, RoundedCornerShape(18.dp))
+        if (replay) TripReplay(track, mapFrame)
+        else TripMap(route, onlineMaps, modifier = mapFrame, stops = visibleStops, selectedStop = selectedStop)
+        if (track.total > 0) {
+            ScreenSegments(listOf("Normal", "3D replay"), if (replay) "3D replay" else "Normal", { it }) {
+                replay = it == "3D replay"
+            }
+        }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth().background(CardGradient, RoundedCornerShape(14.dp))
@@ -636,13 +646,13 @@ private fun TripLogDownload(context: Context, trip: TripRecord) {
     }
     when (available) {
         true -> OutlinedButton(
-            onClick = { save.launch("BikeMileagePro-trip-${trip.id}-GPS.csv") },
+            onClick = { save.launch("MotorPulse-trip-${trip.id}-GPS.csv") },
             modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, TripAccent),
             shape = RoundedCornerShape(12.dp)
         ) { Text("↓  Download GPS log (CSV)", color = TripAccent) }
         false -> {
             OutlinedButton(
-                onClick = { save.launch("BikeMileagePro-trip-${trip.id}-saved.csv") },
+                onClick = { save.launch("MotorPulse-trip-${trip.id}-saved.csv") },
                 modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, TripAccent),
                 shape = RoundedCornerShape(12.dp)
             ) { Text("↓  Download saved trip (CSV)", color = TripAccent) }
