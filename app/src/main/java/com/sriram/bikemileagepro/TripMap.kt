@@ -37,3 +37,9 @@ internal fun rememberHasInternet(): Boolean {
 private fun ConnectivityManager.hasValidatedNetwork(): Boolean =
     getNetworkCapabilities(activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 
+
+internal data class MarkerVehicle(val type: String, val paint: androidx.compose.ui.graphics.Color?)
+
+internal fun markerVehicle(env: Env, vehicle: Vehicle?): MarkerVehicle =
+    if (vehicle == null) MarkerVehicle("Vehicle", null)
+    else MarkerVehicle(tripVehicleKind(env, vehicle.id, vehicle.name), garagePaint(vehicle.variant))
